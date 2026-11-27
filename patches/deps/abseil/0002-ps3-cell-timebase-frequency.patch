@@ -1,0 +1,13 @@
+diff -ru a/absl/base/internal/unscaledcycleclock.cc b/absl/base/internal/unscaledcycleclock.cc
+--- a/absl/base/internal/unscaledcycleclock.cc	2026-11-27 16:52:09.736265804 -0300
++++ b/absl/base/internal/unscaledcycleclock.cc	2026-11-27 16:52:09.775265301 -0300
+@@ -85,6 +85,9 @@
+ double UnscaledCycleClock::Frequency() {
+ #ifdef __GLIBC__
+   return __ppc_get_timebase_freq();
++#elif defined(__CELLOS_LV2__)
++  // PS3 Cell PPU timebase: 79.8 MHz on retail consoles.
++  return static_cast<double>(79800000);
+ #elif defined(_AIX)
+   // This is the same constant value as returned by
+   // __ppc_get_timebase_freq().

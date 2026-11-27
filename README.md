@@ -1,0 +1,147 @@
+# DuskOnPS3
+
+**Bringing Twilight Princess natively to the PlayStation 3, based on Dusklight.**
+
+> Unofficial, experimental, and very early. **There is no playable build yet.**
+> No game data is included or will ever be distributed: you bring your own legally obtained disc image.
+> Not affiliated with or endorsed by Nintendo, Sony, the Dusklight team, the zeldaret project or the
+> authors of the ports this project learns from.
+
+## About
+
+After seeing Twilight Princess ported to the PS Vita and Xbox 360, I started an independent project to
+bring it natively to the PS3.
+
+I'm a software developer, and this project is also an experiment in how far modern AI-assisted
+development can go on older console hardware. Most of the implementation is written with
+[Claude Code](https://claude.com/claude-code) (Anthropic's AI coding agent) under human supervision,
+with code review, debugging and testing by me.
+
+**What Claude did so far:** researched and mapped the reference projects listed below (what each one
+solves and which parts apply to a PS3 port), picked the toolchain, set up this repository, the CMake
+build and the patch workflow, and wrote the first PS3 patches. I review, test, and decide the
+direction.
+
+## Goals
+
+- Native execution on real PS3 hardware, no emulation.
+- RSX hardware acceleration.
+- 720p at 30 FPS.
+- HEN and CFW support.
+- DualShock 3 support.
+- Memory and SPU optimizations.
+
+Development is public: progress, technical problems and experimental builds will all be here.
+
+## Status
+
+| Milestone | State |
+| --- | --- |
+| Toolchain: C++20 on the PPU | ✅ PS3DK, GCC 16.1 (`powerpc64-ps3-elf`): C++20 compiles, 32-bit pointers, big-endian, signed `char` |
+| M0: every game and JSystem source compiles for the PPU | 🚧 in progress |
+| M1: full link with trap stubs, boots to `main()` in RPCS3 | ⏳ |
+| M2: Aurora GX → RSX backend, title screen | ⏳ |
+| M3: audio on an SPU, DualShock 3, saves | ⏳ |
+| M4: real hardware, performance work towards 30 FPS | ⏳ |
+
+## Why the PS3 is a good fit
+
+The GameCube's CPU is a big-endian PowerPC with 32-bit pointers. With PS3DK's default ABI the PS3's
+PPU is too, so the PS3 is closer to the original hardware than any other platform Dusklight has been
+ported to. Game data on the disc is already in host byte order, and structures laid over file data keep
+their original sizes.
+
+The hard parts are elsewhere:
+
+- **Graphics:** Aurora (Dusklight's GameCube SDK layer) draws through WebGPU/Dawn, which has no PS3
+  backend. The plan, following the Vita ports, is to keep Aurora's GX command processor and write an RSX
+  backend, building on the GX→RSX work in the PS3 GameCube decomp ports (runtime TEV → RSX fragment
+  program generation).
+- **Memory:** 256 MB of main RAM and 256 MB of VRAM. The game heaps must be bounded as the Vita port
+  does (desktop Dusklight reserves far more).
+- **Desktop dependencies:** RmlUi, ImGui, Dawn, SDL, networking and mods are compiled out or replaced.
+
+## Architecture (planned)
+
+```
+PS3DK (GCC 16, C++20, ILP32)
+ └─ Dusklight game code + JSystem   (decompilation, built as is + small patches in patches/)
+     └─ Aurora: OS, DVD, CARD, PAD, VI + GX command processor   (no Dawn/WebGPU)
+         └─ RSX backend (new)        ← TEV → fragment program generators from the PS3 GC ports
+     └─ Game audio mixed on an SPU   ← PS3 decomp ports
+ └─ PKG for HEN/CFW, disc image on HDD or USB
+```
+
+## Repository layout
+
+| Path | Content |
+| --- | --- |
+| `cmake/` | PPU toolchain file, dependency targets, Dusklight source lists |
+| `patches/dusklight`, `patches/aurora`, `patches/borealis` | diffs applied to a mirror of the pinned Dusklight tree, never to the checkout itself |
+| `patches/deps/<name>` | diffs for third-party sources pinned in `deps.lock` |
+| `platform/ps3/` | PS3 platform code |
+| `tools/` | build, mirror/patch and dependency scripts |
+
+## Building (milestone 0)
+
+Linux host. Folder layout expected by the scripts:
+
+```
+<root>/dusklight     TwilitRealm/dusklight at 77705f8, with its aurora/borealis submodules
+<root>/toolchain/ps3dev   PS3DK release tarball ps3dev-ppu.tar.xz, extracted
+<root>/DuskOnPS3     this repository
+```
+
+```bash
+git clone https://github.com/TwilitRealm/dusklight && git -C dusklight checkout 77705f8 \
+  && git -C dusklight submodule update --init extern/aurora extern/borealis
+mkdir -p toolchain && gh release download v0.29.0 -R FirebirdTA01/PS3DK -p ps3dev-ppu.tar.xz -D toolchain \
+  && tar -xJf toolchain/ps3dev-ppu.tar.xz -C toolchain
+cd DuskOnPS3
+./tools/fetch_deps.sh ../work/deps   # pinned third-party sources (deps.lock) + patches/deps
+./tools/sync_src.sh                  # mirror Dusklight into ../work/src and apply patches/
+ln -sfn ../../work/src/dusklight external/dusklight
+./tools/ps3_build.sh build-ps3       # compiles the game libraries (milestone 0)
+```
+
+## References
+
+These are the projects this port builds on or learns from. Mapping them was the first step.
+
+**Game base**
+- [zeldaret/tp](https://github.com/zeldaret/tp): the Twilight Princess decompilation.
+- [TwilitRealm/dusklight](https://github.com/TwilitRealm/dusklight): native build of the decompilation.
+- [encounter/aurora](https://github.com/encounter/aurora): source-level GameCube/Wii compatibility layer.
+
+**Other Dusklight ports**
+- [NathanKneT/DuskOnVita](https://github.com/NathanKneT/DuskOnVita): PS Vita port. The model for this
+  repository's layout, patch workflow and heap bounds; some build files are adapted from it (MIT).
+- [Yannis100/tp-vita](https://github.com/Yannis100/tp-vita): Vita port keeping Aurora's GX command processor with a vitaGL backend.
+- [griches/PS5_Dusklight](https://github.com/griches/PS5_Dusklight), [HayatoG/dusklight](https://github.com/HayatoG/dusklight) (Switch).
+
+**PS3 ports of decompiled games**
+- [Mayo1970/melee-ps3](https://github.com/Mayo1970/melee-ps3): Melee (GameCube) on PS3, GX → RSX with runtime TEV/fragment/vertex program generation, SPU audio.
+- [MattyKen619/Pikmin-PS3-Port](https://github.com/MattyKen619/Pikmin-PS3-Port): Pikmin (GameCube) on PS3, full game at 30 FPS on hardware.
+- [Gadega/ship-of-gadeguion](https://github.com/Gadega/ship-of-gadeguion): Ship of Harkinian (OoT) on PS3.
+- [rooklz/mkwps3](https://github.com/rooklz/mkwps3): Mario Kart Wii recompiled for PS3.
+
+**PS3 toolchain and libraries**
+- [FirebirdTA01/PS3DK](https://github.com/FirebirdTA01/PS3DK): modern SDK, GCC 16 with C++20 on the PPU. The toolchain used here.
+- [ps3dev/PSL1GHT](https://github.com/ps3dev/PSL1GHT), [ps3dev/ps3toolchain](https://github.com/ps3dev/ps3toolchain), [ps3dev/ps3libraries](https://github.com/ps3dev/ps3libraries), [02900/ps3-toolchain](https://github.com/02900/ps3-toolchain).
+- [ricowp81/rsxkit](https://github.com/ricowp81/rsxkit), [ricowp81/spukit](https://github.com/ricowp81/spukit), [ricowp81/Salsa64](https://github.com/ricowp81/Salsa64): RSX and SPU building blocks.
+- [gzorin/rsxgl](https://github.com/gzorin/rsxgl), [nbe1233/raylib-ps3](https://github.com/nbe1233/raylib-ps3): OpenGL on the RSX (fallback route).
+- [utkuhalis/ps3-homebrew](https://github.com/utkuhalis/ps3-homebrew), [helworks/helengine-ps3](https://github.com/helworks/helengine-ps3): homebrew written directly against the RSX.
+
+**Testing and analysis**
+- [RPCS3/rpcs3](https://github.com/RPCS3/rpcs3): PS3 emulator, for testing before real hardware.
+- [NationalSecurityAgency/ghidra](https://github.com/NationalSecurityAgency/ghidra), [LaurieWired/GhidraMCP](https://github.com/LaurieWired/GhidraMCP), [sp00nznet/ps3recomp](https://github.com/sp00nznet/ps3recomp), [DohmBoy64Bit/ps3-recomp-Agent-SKILL](https://github.com/DohmBoy64Bit/ps3-recomp-Agent-SKILL): PS3 binary analysis and recompilation (the opposite direction; useful for debugging).
+
+## Contributing
+
+Anyone interested in PS3 development, reverse engineering, graphics programming or testing on real
+PS3 hardware is welcome. Open an issue or a pull request.
+
+## License
+
+MIT for the code in this repository (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). Dusklight and the
+other projects keep their own licenses. No game assets are included.

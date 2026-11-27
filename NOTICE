@@ -1,0 +1,16 @@
+DuskOnPS3
+Copyright (c) 2026 DuskOnPS3 contributors. MIT License (see LICENSE).
+
+This repository contains build files adapted from DuskOnVita
+(https://github.com/NathanKneT/DuskOnVita), MIT License,
+Copyright (c) 2026 Nathan Rihet and contributors:
+  - cmake/Deps.cmake, cmake/DusklightSources.cmake
+  - tools/fetch_deps.sh, tools/sync_src.sh
+  - platform/ps3/compat/tp3_prelude.h
+  - patches/dusklight/0002-mod-meta-records-pointer-width-asserts.patch
+  - patches/deps/abseil/0001-newlib-vita-no-elf-mem-image-no-tm-gmtoff.patch (extended for PS3)
+
+Dusklight (https://github.com/TwilitRealm/dusklight) is CC0 1.0. Patches in patches/
+modify Dusklight, Aurora and Borealis sources; those projects keep their own licenses.
+
+No Nintendo game data is included.

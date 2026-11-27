@@ -1,0 +1,42 @@
+PS3 (big-endian host): data on disc is already in host order. Define BSWAP64 as a no-op
+like BSWAP16/32, and make the constant-evaluated be*_manual paths no-ops too (they swapped
+unconditionally, which is only right on little-endian hosts).
+
+--- a/include/helpers/endian.h
++++ b/include/helpers/endian.h
+@@ -26,18 +26,25 @@
+ #else
+     #define BSWAP16(x) (x)
+     #define BSWAP32(x) (x)
++    #define BSWAP64(x) (x)
+ #endif
+ 
+ // clang-format off
+ // yeah ofc Microsoft's _byteswap_* aren't constexpr like the GCC/Clang ones.
+ constexpr u16 be16_manual(u16 val)
+ {
++#if !TARGET_LITTLE_ENDIAN
++    return val; // host order == file order (PS3)
++#endif
+     return (val >> 8) |
+            (val << 8);
+ }
+ 
+ constexpr u32 be32_manual(u32 val)
+ {
++#if !TARGET_LITTLE_ENDIAN
++    return val; // host order == file order (PS3)
++#endif
+     return (val >> 24) |
+           ((val << 8)  & 0x00FF0000) |
+           ((val >> 8)  & 0x0000FF00) |
+@@ -46,6 +53,9 @@
+ 
+ constexpr u64 be64_manual(u64 val)
+ {
++#if !TARGET_LITTLE_ENDIAN
++    return val; // host order == file order (PS3)
++#endif
+     return (val >> 56) |
+           ((val << 40) & 0x00FF000000000000) |
+           ((val << 24) & 0x0000FF0000000000) |
