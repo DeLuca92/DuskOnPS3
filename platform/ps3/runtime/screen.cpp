@@ -3,6 +3,7 @@
 #include "runtime/log.hpp"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <malloc.h>
 #include <string>
@@ -66,6 +67,15 @@ void on_sysutil(u64 status, u64, void*) {
     if (status == SYSUTIL_EXIT_GAME) g_exit = true;
 }
 
+// At process exit the RSX must be idle and no flip pending, as PSL1GHT's samples do
+// (gcmSetWaitFlip + rsxFinish); leaving with the RSX busy can take the whole console down.
+void shutdown_rsx() {
+    if (!g_ctx) return;
+    gcmSetWaitFlip(g_ctx);
+    rsxFinish(g_ctx, 1);
+    sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
+}
+
 void on_dialog(msgButton button, void*) {
     g_dialogResult = button == MSG_DIALOG_BTN_OK ? 1 : (button == MSG_DIALOG_BTN_NONE ? -1 : 2);
 }
@@ -105,6 +115,7 @@ bool init() noexcept {
     rsxAddressToOffset(depth, &g_depthOffset);
     set_target(g_current);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, on_sysutil, nullptr);
+    std::atexit(shutdown_rsx);
     tp3::log_line("screen: %ux%u", g_width, g_height);
     return true;
 }
