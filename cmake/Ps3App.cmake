@@ -21,6 +21,13 @@ set(TP3_DUSK_AUDIO_FILES
         ${DUSK_ROOT}/src/dusk/imgui/ImGuiAudio.cpp)
 # patches/dusklight/0004: the mods gfx service (WebGPU device access) is not built on the PS3.
 list(REMOVE_ITEM DUSK_FILES "${DUSK_ROOT}/src/dusk/mods/svc/gfx.cpp")
+# Desktop-only pieces that need libpng or zstd, which the PS3 build does not have: RmlUi runtime
+# images, mod package manifests (mods are off) and ImGui state sharing (no ImGui). Their symbols
+# become named trap stubs, so a call that does happen shows up in the log.
+list(REMOVE_ITEM DUSK_FILES
+        "${DUSK_ROOT}/src/dusk/ui/runtime_image.cpp"
+        "${DUSK_ROOT}/src/dusk/mods/manifest.cpp"
+        "${DUSK_ROOT}/src/dusk/imgui/ImGuiStateShare.cpp")
 add_library(tp3_dusk STATIC ${DUSK_FILES} ${TP3_DUSK_AUDIO_FILES} ${CMAKE_SOURCE_DIR}/platform/ps3/dusk/mods_gfx_ps3.cpp)
 target_link_libraries(tp3_dusk PUBLIC tp3_game_headers)
 target_precompile_headers(tp3_dusk PRIVATE
