@@ -56,11 +56,11 @@ jobs:
           ./tools/sync_src.sh
           mkdir -p external && ln -sfn ../../work/src/dusklight external/dusklight
 
-      - name: Compiler cache
-        uses: actions/cache@v4
+      - name: Compiler cache (restore)
+        uses: actions/cache/restore@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ github.sha }}
+          key: ccache-${{ github.run_id }}
           restore-keys: ccache-
 
       - name: Build
@@ -84,6 +84,14 @@ jobs:
           cp build-hello/duskonps3_hello.pkg out/DuskOnPS3_hardware_check.pkg
           cp build-ps3/link_report.txt out/ 2>/dev/null || true
           ccache -s
+
+      # Saved even when the build fails, so the next run recompiles only what changed.
+      - name: Compiler cache (save)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ github.run_id }}
 
       - name: Build logs
         if: always()
