@@ -28,9 +28,9 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ccache ninja-build libelf-dev libgmp-dev libssl-dev zlib1g-dev patch rsync
 
-      - name: Cache PS3 toolchain
+      - name: PS3 toolchain cache (restore)
         id: cache-tc
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             toolchain
@@ -40,6 +40,16 @@ jobs:
       - name: PS3 toolchain and SDK
         if: steps.cache-tc.outputs.cache-hit != 'true'
         run: DuskOnPS3/tools/setup_ps3dk.sh "$GITHUB_WORKSPACE"
+
+      # Saved right away, so a later failing step does not lose it.
+      - name: PS3 toolchain cache (save)
+        if: steps.cache-tc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            toolchain
+            PS3DK
+          key: ps3dk-v0.29.0-${{ hashFiles('DuskOnPS3/tools/setup_ps3dk.sh') }}
 
       - name: Dusklight sources (pinned)
         run: |

@@ -36,8 +36,11 @@ target_compile_options(tp3_platform_headers INTERFACE -fsigned-char
 add_library(tp3_runtime STATIC
         ${TP3_PLATFORM}/runtime/log.cpp
         ${TP3_PLATFORM}/runtime/screen.cpp
-        ${TP3_PLATFORM}/runtime/stub_trap.cpp)
+        ${TP3_PLATFORM}/runtime/stub_trap.cpp
+        ${TP3_PLATFORM}/compat/sdl_ps3.cpp
+        ${TP3_PLATFORM}/compat/newlib_gaps.c)
 target_include_directories(tp3_runtime PUBLIC "${TP3_PLATFORM}")
+target_include_directories(tp3_runtime SYSTEM PRIVATE "${TP3_DEPS_DIR}/sdl3/include")
 target_compile_options(tp3_runtime PRIVATE -Wno-deprecated-declarations)
 target_link_libraries(tp3_runtime PUBLIC rsx gcm_sys io sysutil sysmodule lv2 rt m)
 
@@ -161,6 +164,8 @@ add_library(tp3_aurora STATIC
         ${AURORA_ROOT}/lib/dolphin/gd/GDTexture.cpp
         ${AURORA_ROOT}/lib/dolphin/gd/GDTransform.cpp
         ${AURORA_ROOT}/lib/dolphin/gd/GDAurora.cpp
+        # GX texture formats to RGBA8 (CPU, no GPU code); texture uploads go through it
+        ${AURORA_ROOT}/lib/gfx/texture_convert.cpp
         # the gfx contract without a GPU (milestone 2 replaces it with the RSX backend)
         ${TP3_PLATFORM}/gfx_null/gfx_null.cpp)
 target_include_directories(tp3_aurora PRIVATE

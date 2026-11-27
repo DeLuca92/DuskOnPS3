@@ -1,0 +1,284 @@
+// The part of SDL3 that Dusklight, Aurora and Borealis call on the way to and through the game
+// loop, implemented on the PS3's own services. There is no SDL port for the PS3 and the build links
+// no SDL library: every other SDL symbol stays a named trap stub (link_report.txt), so a call this
+// file does not cover shows up in the log instead of silently doing nothing.
+//
+//   time         timebase (79.8 MHz) for ticks and the performance counter; usleep for delays
+//   init/thread  SDL_Init succeeds for the subsystems the platform layer replaces; main-thread checks
+//   errors       a per-process last-error string
+//   paths        the app folder on the HDD; files and folders through newlib (lv2 fs)
+//   IO streams   SDL_IOStream over FILE*
+//   audio        no device yet (milestone 3): opening a stream fails with an error, as SDL does
+//                when there is no audio device, and Dusklight then runs without sound
+//   input        no keyboard or mouse; no sensors
+//   properties   accepted and dropped (window creation properties; there is no window)
+#include <SDL3/SDL_audio.h>
+#include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_init.h>
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_misc.h>
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_sensor.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_thread.h>
+#include <SDL3/SDL_timer.h>
+
+#include <cerrno>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include <fcntl.h>
+#include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <sys/systime.h>
+
+#include "runtime/log.hpp"
+
+namespace {
+constexpr const char* AppDir = "/dev_hdd0/game/DUSK00001/USRDIR/";
+
+uint64_t timebase() noexcept {
+    uint64_t tb;
+    asm volatile("mftb %0" : "=r"(tb));
+    return tb;
+}
+uint64_t tb_freq() noexcept {
+    static const uint64_t f = [] {
+        const uint64_t v = sysGetTimebaseFrequency();
+        return v ? v : uint64_t(79800000);
+    }();
+    return f;
+}
+const uint64_t g_tbStart = timebase();
+pthread_t g_mainThread = pthread_self();
+thread_local std::string g_error;
+}  // namespace
+
+struct SDL_IOStream {
+    FILE* file;
+    SDL_IOStatus status;
+};
+
+extern "C" {
+
+// --- time ---
+Uint64 SDL_GetTicksNS(void) {
+    const uint64_t t = timebase() - g_tbStart, f = tb_freq();
+    return (t / f) * SDL_NS_PER_SECOND + (t % f) * SDL_NS_PER_SECOND / f;
+}
+Uint64 SDL_GetPerformanceCounter(void) { return timebase(); }
+Uint64 SDL_GetPerformanceFrequency(void) { return tb_freq(); }
+void SDL_DelayPrecise(Uint64 ns) {
+    if (ns >= 1000) usleep(useconds_t(ns / 1000));
+}
+
+// --- init, threads ---
+bool SDL_Init(SDL_InitFlags flags) {
+    tp3::log_line("SDL_Init(0x%x): PS3 platform layer (no SDL library)", unsigned(flags));
+    return true;
+}
+void SDL_QuitSubSystem(SDL_InitFlags) {}
+bool SDL_SetAppMetadata(const char*, const char*, const char*) { return true; }
+bool SDL_IsMainThread(void) { return pthread_equal(pthread_self(), g_mainThread) != 0; }
+bool SDL_RunOnMainThread(SDL_MainThreadCallback callback, void* userdata, bool) {
+    // The PS3 build has no SDL event loop to queue onto: the callback runs here. Callers on the
+    // main thread (the common case) get exactly SDL's behaviour.
+    if (callback) callback(userdata);
+    return true;
+}
+bool SDL_SetCurrentThreadPriority(SDL_ThreadPriority) { return true; }
+
+// --- errors ---
+const char* SDL_GetError(void) { return g_error.c_str(); }
+bool SDL_SetError(SDL_PRINTF_FORMAT_STRING const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    g_error = buf;
+    return false;
+}
+bool SDL_ClearError(void) {
+    g_error.clear();
+    return true;
+}
+
+// --- memory, misc ---
+void SDL_free(void* mem) { std::free(mem); }
+Uint32 SDL_rand_bits(void) { return (Uint32(std::rand()) << 16) ^ Uint32(std::rand()); }
+bool SDL_OpenURL(const char*) { return SDL_SetError("No web browser from DuskOnPS3"); }
+
+// --- paths and the file system ---
+char* SDL_GetPrefPath(const char*, const char*) {
+    mkdir("/dev_hdd0/game/DUSK00001/USRDIR", 0777);
+    return strdup(AppDir);
+}
+const char* SDL_GetBasePath(void) { return AppDir; }
+const char* SDL_GetUserFolder(SDL_Folder) { return AppDir; }
+bool SDL_CreateDirectory(const char* path) {
+    if (!path) return SDL_SetError("null path");
+    std::string p(path);
+    for (size_t i = 1; i < p.size(); ++i) {
+        if (p[i] == '/') {
+            const std::string part = p.substr(0, i);
+            mkdir(part.c_str(), 0777);
+        }
+    }
+    if (mkdir(p.c_str(), 0777) == 0 || errno == EEXIST) return true;
+    struct stat st;
+    if (stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return true;
+    return SDL_SetError("mkdir %s failed (%d)", path, errno);
+}
+bool SDL_GetPathInfo(const char* path, SDL_PathInfo* info) {
+    struct stat st;
+    if (!path || stat(path, &st) != 0) {
+        if (info) std::memset(info, 0, sizeof *info);
+        return SDL_SetError("Can't stat %s", path ? path : "(null)");
+    }
+    if (info) {
+        info->type = S_ISDIR(st.st_mode) ? SDL_PATHTYPE_DIRECTORY
+                     : S_ISREG(st.st_mode) ? SDL_PATHTYPE_FILE
+                                           : SDL_PATHTYPE_OTHER;
+        info->size = Uint64(st.st_size);
+        info->create_time = info->modify_time = info->access_time = 0;
+    }
+    return true;
+}
+bool SDL_RemovePath(const char* path) {
+    if (path && (unlink(path) == 0 || rmdir(path) == 0)) return true;
+    return SDL_SetError("Can't remove %s", path ? path : "(null)");
+}
+bool SDL_RenamePath(const char* oldpath, const char* newpath) {
+    if (oldpath && newpath && std::rename(oldpath, newpath) == 0) return true;
+    // lv2 rename does not replace an existing file: remove the target and try again.
+    if (oldpath && newpath) {
+        unlink(newpath);
+        if (std::rename(oldpath, newpath) == 0) return true;
+    }
+    return SDL_SetError("Can't rename %s", oldpath ? oldpath : "(null)");
+}
+
+// --- IO streams ---
+SDL_IOStream* SDL_IOFromFile(const char* file, const char* mode) {
+    FILE* f = (file && mode) ? std::fopen(file, mode) : nullptr;
+    if (!f) {
+        SDL_SetError("Couldn't open %s", file ? file : "(null)");
+        return nullptr;
+    }
+    return new SDL_IOStream{f, SDL_IO_STATUS_READY};
+}
+bool SDL_CloseIO(SDL_IOStream* ctx) {
+    if (!ctx) return false;
+    const bool ok = std::fclose(ctx->file) == 0;
+    delete ctx;
+    return ok;
+}
+size_t SDL_ReadIO(SDL_IOStream* ctx, void* ptr, size_t size) {
+    if (!ctx) return 0;
+    const size_t n = std::fread(ptr, 1, size, ctx->file);
+    if (n < size) ctx->status = std::ferror(ctx->file) ? SDL_IO_STATUS_ERROR : SDL_IO_STATUS_EOF;
+    return n;
+}
+size_t SDL_WriteIO(SDL_IOStream* ctx, const void* ptr, size_t size) {
+    if (!ctx) return 0;
+    const size_t n = std::fwrite(ptr, 1, size, ctx->file);
+    if (n < size) ctx->status = SDL_IO_STATUS_ERROR;
+    return n;
+}
+Sint64 SDL_SeekIO(SDL_IOStream* ctx, Sint64 offset, SDL_IOWhence whence) {
+    if (!ctx) return -1;
+    const int w = whence == SDL_IO_SEEK_SET ? SEEK_SET : whence == SDL_IO_SEEK_CUR ? SEEK_CUR : SEEK_END;
+    if (std::fseek(ctx->file, long(offset), w) != 0) return -1;
+    ctx->status = SDL_IO_STATUS_READY;
+    return Sint64(std::ftell(ctx->file));
+}
+Sint64 SDL_TellIO(SDL_IOStream* ctx) { return ctx ? Sint64(std::ftell(ctx->file)) : -1; }
+Sint64 SDL_GetIOSize(SDL_IOStream* ctx) {
+    if (!ctx) return -1;
+    const long here = std::ftell(ctx->file);
+    std::fseek(ctx->file, 0, SEEK_END);
+    const long size = std::ftell(ctx->file);
+    std::fseek(ctx->file, here, SEEK_SET);
+    return Sint64(size);
+}
+bool SDL_FlushIO(SDL_IOStream* ctx) { return ctx && std::fflush(ctx->file) == 0; }
+SDL_IOStatus SDL_GetIOStatus(SDL_IOStream* ctx) { return ctx ? ctx->status : SDL_IO_STATUS_ERROR; }
+
+static bool read_le(SDL_IOStream* src, void* out, size_t n) {
+    unsigned char b[8];
+    if (SDL_ReadIO(src, b, n) != n) return false;
+    uint64_t v = 0;
+    for (size_t i = 0; i < n; ++i) v |= uint64_t(b[i]) << (8 * i);
+    switch (n) {
+    case 1: *static_cast<Uint8*>(out) = Uint8(v); break;
+    case 2: *static_cast<Uint16*>(out) = Uint16(v); break;
+    case 4: *static_cast<Uint32*>(out) = Uint32(v); break;
+    }
+    return true;
+}
+static bool write_le(SDL_IOStream* dst, uint64_t v, size_t n) {
+    unsigned char b[8];
+    for (size_t i = 0; i < n; ++i) b[i] = static_cast<unsigned char>(v >> (8 * i));
+    return SDL_WriteIO(dst, b, n) == n;
+}
+bool SDL_ReadU8(SDL_IOStream* src, Uint8* value) { return read_le(src, value, 1); }
+bool SDL_ReadU16LE(SDL_IOStream* src, Uint16* value) { return read_le(src, value, 2); }
+bool SDL_ReadU32LE(SDL_IOStream* src, Uint32* value) { return read_le(src, value, 4); }
+bool SDL_WriteU8(SDL_IOStream* dst, Uint8 value) { return write_le(dst, value, 1); }
+bool SDL_WriteU16LE(SDL_IOStream* dst, Uint16 value) { return write_le(dst, value, 2); }
+bool SDL_WriteU32LE(SDL_IOStream* dst, Uint32 value) { return write_le(dst, value, 4); }
+bool SDL_WriteS32LE(SDL_IOStream* dst, Sint32 value) { return write_le(dst, Uint32(value), 4); }
+
+// --- audio (milestone 3) ---
+SDL_AudioStream* SDL_OpenAudioDeviceStream(SDL_AudioDeviceID, const SDL_AudioSpec*, SDL_AudioStreamCallback, void*) {
+    tp3::log_line("audio: no PS3 audio output yet (milestone 3); running without sound");
+    SDL_SetError("No audio device (DuskOnPS3 milestone 1)");
+    return nullptr;
+}
+void SDL_DestroyAudioStream(SDL_AudioStream*) {}
+bool SDL_PutAudioStreamData(SDL_AudioStream*, const void*, int) { return false; }
+bool SDL_PauseAudioStreamDevice(SDL_AudioStream*) { return false; }
+bool SDL_ResumeAudioStreamDevice(SDL_AudioStream*) { return false; }
+
+// --- keyboard, mouse, sensors, clipboard ---
+const bool* SDL_GetKeyboardState(int* numkeys) {
+    static bool keys[SDL_SCANCODE_COUNT];
+    if (numkeys) *numkeys = SDL_SCANCODE_COUNT;
+    return keys;
+}
+SDL_MouseButtonFlags SDL_GetMouseState(float* x, float* y) {
+    if (x) *x = 0.f;
+    if (y) *y = 0.f;
+    return 0;
+}
+SDL_SensorID* SDL_GetSensors(int* count) {
+    if (count) *count = 0;
+    return static_cast<SDL_SensorID*>(std::calloc(1, sizeof(SDL_SensorID)));
+}
+void SDL_UpdateSensors(void) {}
+bool SDL_HasClipboardText(void) { return false; }
+char* SDL_GetClipboardText(void) { return strdup(""); }
+bool SDL_SetClipboardText(const char*) { return true; }
+
+// --- properties ---
+SDL_PropertiesID SDL_CreateProperties(void) {
+    static SDL_PropertiesID next = 1;
+    return next++;
+}
+void SDL_DestroyProperties(SDL_PropertiesID) {}
+bool SDL_SetBooleanProperty(SDL_PropertiesID, const char*, bool) { return true; }
+bool SDL_SetNumberProperty(SDL_PropertiesID, const char*, Sint64) { return true; }
+bool SDL_SetStringProperty(SDL_PropertiesID, const char*, const char*) { return true; }
+bool SDL_GetBooleanProperty(SDL_PropertiesID, const char*, bool default_value) { return default_value; }
+
+}  // extern "C"

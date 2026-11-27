@@ -134,6 +134,13 @@ void end_frame() noexcept {
 } // namespace
 } // namespace aurora
 
+// Pieces of lib/gfx/frame.cpp and lib/webgpu/gpu.cpp the game side asks about.
+namespace aurora::gfx {
+bool uses_reversed_z() noexcept { return false; } // the null renderer draws nothing; GX depth as is
+} // namespace aurora::gfx
+float aurora_get_fps() { return 30.f; } // settings overlay only
+void aurora_enable_vsync(bool) {}        // the display always flips at vsync (runtime/screen.cpp)
+
 // C API bindings (same set as lib/aurora.cpp)
 AuroraInfo aurora_initialize(int argc, char* argv[], const AuroraConfig* config) {
   return aurora::initialize(argc, argv, *config);
