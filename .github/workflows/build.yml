@@ -74,7 +74,7 @@ jobs:
         run: |
           export CCACHE_DIR=$HOME/.ccache
           ccache -z
-          TP3_JOBS=$(nproc) ./tools/ps3_build.sh build-ps3 duskonps3 -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache || { grep -B3 -A10 -E 'error:|undefined reference|FAILED:' build-ps3/logs/build.log | head -400; exit 1; }
+          TP3_JOBS=$(nproc) ./tools/ps3_build.sh build-ps3 duskonps3_pkg -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache || { grep -B3 -A10 -E 'error:|undefined reference|FAILED:' build-ps3/logs/build.log | head -400; exit 1; }
           export PS3DEV=$GITHUB_WORKSPACE/toolchain/ps3dev PS3DK=$GITHUB_WORKSPACE/toolchain/ps3dev/ps3dk
           export PSL1GHT=$PS3DK PATH=$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH
           cmake -S platform/ps3/hello -B build-hello -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/ps3-ppu.toolchain.cmake
