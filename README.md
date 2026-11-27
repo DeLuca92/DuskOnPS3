@@ -38,11 +38,29 @@ Development is public: progress, technical problems and experimental builds will
 | Milestone | State |
 | --- | --- |
 | Toolchain: C++20 on the PPU | ✅ PS3DK, GCC 16.1 (`powerpc64-ps3-elf`): C++20 compiles, 32-bit pointers, big-endian, signed `char` |
-| M0: every game and JSystem source compiles for the PPU | 🚧 in progress |
-| M1: full link with trap stubs, boots to `main()` in RPCS3 | ⏳ |
+| M0: every game and JSystem source compiles for the PPU | ✅ 2026-11-27: ~1,400 files, 0 errors, 3 small patches (see below) |
+| M1: full link with trap stubs, boots to `main()` on a real PS3 (log file on the HDD) | 🚧 next |
 | M2: Aurora GX → RSX backend, title screen | ⏳ |
 | M3: audio on an SPU, DualShock 3, saves | ⏳ |
 | M4: real hardware, performance work towards 30 FPS | ⏳ |
+
+### Milestone 0 notes
+
+- The whole decompiled game, JSystem and the dependencies compile with PS3DK's GCC 16.1 in C++20.
+  Remaining warnings are attributes the PPU compiler ignores (`retain`, `no_sanitize`), `offsetof` on
+  non-standard-layout types and a few from the original code; none about pointer size or byte order.
+- `patches/dusklight/0001`: big-endian host, byte swaps become no-ops (including the constexpr paths).
+- `patches/dusklight/0002`: mod metadata records sized by pointer width (from DuskOnVita).
+- `patches/dusklight/0003`: nine `TARGET_LITTLE_ENDIAN` blocks that only copy a `BE<Vec>` wrapper now
+  compile on the PS3 too. The other sixteen such blocks really swap bytes and correctly stay off on a
+  big-endian host. Also fixes an upstream slip in `d_a_tag_guard.cpp` (`pnt1` read twice instead of
+  `pnt1`/`pnt2`).
+- `patches/deps/abseil`: no ELF memory image or `tm_gmtoff` on newlib/LV2, and the Cell timebase
+  frequency (79.8 MHz).
+- SDL3 headers (3.4.10) are used only so that upstream files naming SDL types compile; no SDL library
+  is linked.
+
+Testing happens on real hardware, not in an emulator.
 
 ## Why the PS3 is a good fit
 
@@ -133,7 +151,7 @@ These are the projects this port builds on or learns from. Mapping them was the 
 - [utkuhalis/ps3-homebrew](https://github.com/utkuhalis/ps3-homebrew), [helworks/helengine-ps3](https://github.com/helworks/helengine-ps3): homebrew written directly against the RSX.
 
 **Testing and analysis**
-- [RPCS3/rpcs3](https://github.com/RPCS3/rpcs3): PS3 emulator, for testing before real hardware.
+- [RPCS3/rpcs3](https://github.com/RPCS3/rpcs3): PS3 emulator (reference; this project tests on real hardware).
 - [NationalSecurityAgency/ghidra](https://github.com/NationalSecurityAgency/ghidra), [LaurieWired/GhidraMCP](https://github.com/LaurieWired/GhidraMCP), [sp00nznet/ps3recomp](https://github.com/sp00nznet/ps3recomp), [DohmBoy64Bit/ps3-recomp-Agent-SKILL](https://github.com/DohmBoy64Bit/ps3-recomp-Agent-SKILL): PS3 binary analysis and recompilation (the opposite direction; useful for debugging).
 
 ## Contributing

@@ -18,3 +18,5 @@ dawnheaders  https://github.com/encounter/dawn/releases/download/v20260807.22592
 # platform/vita/disc/gcm_nod.cpp implements for plain GCM/ISO images. The Rust crate is not built.
 nodheaders   https://github.com/encounter/nod/archive/refs/tags/v2.0.0-alpha.12.tar.gz             e696c90d37cbf9f1daf9edafca021c2a4006a9b9d7261af6f573f602522aa5cc TOFU
 # only the game's original intro should run. LGPL-3.0 source/license retained in the dependency.
+# SDL3 headers only (Aurora pins 3.4.10); no SDL library is built or linked for the PS3.
+sdl3         https://github.com/libsdl-org/SDL/archive/refs/tags/release-3.4.10.tar.gz 0dc11d980ba17250200718fa4e28011da293f27ed92f92203afffe396811f307 TOFU

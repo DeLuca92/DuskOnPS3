@@ -1,0 +1,108 @@
+Big-endian host: these TARGET_LITTLE_ENDIAN blocks only copy a BE<Vec>/BE<cXyz> wrapper into a
+plain Vec before passing its address on; they are not byte swaps. On TARGET_PC the wrappers exist on
+every host (on the PS3 their swap is a no-op), so the copy path is the one that compiles and is correct
+there too. The #else paths (original GameCube code) pass BE<Vec>* where Vec* is expected.
+Also fixes d_a_tag_guard: the copy path read pnt1 twice; the original compares pnt1 with pnt2.
+
+--- a/src/d/d_drawlist.cpp
++++ b/src/d/d_drawlist.cpp
+@@ -1025,7 +1025,7 @@
+     b.z *= temp_f3;
+     b *= 2.0f;
+ 
+-#if TARGET_LITTLE_ENDIAN
++#if TARGET_LITTLE_ENDIAN || TARGET_PS3 // BE<> wrapper copy, not a byte swap
+     Vec copy1 = vtx[param_1];
+     Vec copy2 = vtx[param_2];
+     Vec copy3 = vtx[param_3];
+--- a/src/d/d_bg_w.cpp
++++ b/src/d/d_bg_w.cpp
+@@ -166,7 +166,7 @@
+             }
+         } else {
+             for (int i = 0; i < pm_bgd->m_t_num; i++) {
+-#if TARGET_LITTLE_ENDIAN
++#if TARGET_LITTLE_ENDIAN || TARGET_PS3 // BE<> wrapper copy, not a byte swap
+                 Vec copy1 = pm_vtx_tbl[tri[i].m_vtx_idx0];
+                 Vec copy2 = pm_vtx_tbl[tri[i].m_vtx_idx1];
+                 Vec copy3 = pm_vtx_tbl[tri[i].m_vtx_idx2];
+--- a/src/d/d_msg_flow.cpp
++++ b/src/d/d_msg_flow.cpp
+@@ -2358,7 +2358,7 @@
+ 
+     for (int i = 0; i < room->getPlayerNum(); i++, actor_data++) {
+         if ((u8)actor_data->base.angle.z == prm0) {
+-#if TARGET_LITTLE_ENDIAN
++#if TARGET_LITTLE_ENDIAN || TARGET_PS3 // BE<> wrapper copy, not a byte swap
+             cXyz copy = actor_data->base.position;
+             player->setPlayerPosAndAngle(&copy, player->current.angle.y, 0);
+ #else
+--- a/src/d/d_envse.cpp
++++ b/src/d/d_envse.cpp
+@@ -93,7 +93,7 @@
+         if (memcmp(data_p->field_0x0, "sndtag", 6) == 0) {
+             if (!(*param_1 & 1)) {
+                 if (data_p->field_0x17 != 0) {
+-#if TARGET_LITTLE_ENDIAN
++#if TARGET_LITTLE_ENDIAN || TARGET_PS3 // BE<> wrapper copy, not a byte swap
+                     Vec copy = data_p->field_0x8;
+                     mDoAud_mEnvse_initStaticEnvSe(data_p->field_0x17, data_p->field_0x14,
+                                                   data_p->field_0x19, data_p->field_0x1a,
+--- a/src/d/actor/d_a_kytag03.cpp
++++ b/src/d/actor/d_a_kytag03.cpp
+@@ -28,7 +28,7 @@
+     cM3dGLin sp14;
+ 
+     for (i = 0; i < i_path->m_num; i++) {
+-#if TARGET_LITTLE_ENDIAN
++#if TARGET_LITTLE_ENDIAN || TARGET_PS3 // BE<> wrapper copy, not a byte swap
+         Vec copy = point_p->m_position;
+         sp8 = cM3d_LenSq(param_1, &copy);
+ #else
+--- a/src/d/actor/d_a_tag_guard.cpp
++++ b/src/d/actor/d_a_tag_guard.cpp
+@@ -54,9 +54,9 @@
+     current.pos.z = pnt1->m_position.z;
+ #endif
+ 
+-#if TARGET_LITTLE_ENDIAN
++#if TARGET_LITTLE_ENDIAN || TARGET_PS3 // BE<> wrapper copy, not a byte swap
+     Vec copy1 = pnt1->m_position;
+-    Vec copy2 = pnt1->m_position;
++    Vec copy2 = pnt2->m_position; // upstream copied pnt1 twice
+     current.angle.y = cLib_targetAngleY(&copy1, &copy2);
+ #else
+     current.angle.y = cLib_targetAngleY(&pnt1->m_position, &pnt2->m_position);
+--- a/src/d/actor/d_a_npc_cd2.cpp
++++ b/src/d/actor/d_a_npc_cd2.cpp
+@@ -1025,7 +1025,7 @@
+     JUT_ASSERT(1604, mObstacle != NULL);
+     cXyz& selfPos = fopAcM_GetPosition(mMyself);
+     s16 obstacleAngle = cLib_targetAngleY(&selfPos, &fopAcM_GetPosition(mObstacle));
+-#if TARGET_LITTLE_ENDIAN
++#if TARGET_LITTLE_ENDIAN || TARGET_PS3 // BE<> wrapper copy, not a byte swap
+     Vec copy = dPath_GetPnt(mPath, field_0x20)->m_position;
+     s16 diff = (s16)obstacleAngle - cLib_targetAngleY(&selfPos, &copy);
+ #else
+--- a/src/d/actor/d_a_npc_tk.cpp
++++ b/src/d/actor/d_a_npc_tk.cpp
+@@ -2368,7 +2368,7 @@
+         pathPnt2 = dPath_GetPnt(mWolfPathData, mPathStep2)->m_position;
+         cLib_addCalcPos2(&field_0x6fc, pathPnt2, 0.1f, 3.0f);
+ 
+-#if TARGET_LITTLE_ENDIAN
++#if TARGET_LITTLE_ENDIAN || TARGET_PS3 // BE<> wrapper copy, not a byte swap
+         Vec copy = dPath_GetPnt(mWolfPathData, mPathStep2 - 1)->m_position;
+         s16 angleY = cLib_targetAngleY(&current.pos,
+                                        &copy);
+--- a/include/m_Do/m_Do_mtx.h
++++ b/include/m_Do/m_Do_mtx.h
+@@ -268,7 +268,7 @@
+      * @param b The output Vec
+      */
+     static void multVec(const Vec* a, Vec* b) { PSMTXMultVec(now, a, b); }
+-#if TARGET_LITTLE_ENDIAN
++#if TARGET_LITTLE_ENDIAN || TARGET_PS3 // BE<> wrapper copy, not a byte swap
+     static void multVec(const BE(Vec)* a, Vec* b) {
+         Vec aCopy = *a;
+         multVec(&aCopy, b);

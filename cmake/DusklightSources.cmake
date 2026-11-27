@@ -57,6 +57,9 @@ target_include_directories(tp3_game_headers INTERFACE ${TP3_GAME_INCLUDES}
         "${TP3_DEPS_DIR}/dawnheaders/include")
 target_compile_definitions(tp3_game_headers INTERFACE ${TP3_GAME_DEFS}
         BOREALIS_BUILD_TYPE="$<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,None>") # borealis_core's interface define
+# SDL3 3.4.10 (Aurora's pin): headers only, so upstream TUs that name SDL types compile.
+# No SDL library exists for the PS3 build; the platform layer replaces what they call.
+target_include_directories(tp3_game_headers SYSTEM INTERFACE "${TP3_DEPS_DIR}/sdl3/include")
 target_link_libraries(tp3_game_headers INTERFACE
         tp3_tracy tp3_json tp3_cxxopts tp3_picosha2 tp3_xxhash tp3_miniz
         fmt::fmt absl::flat_hash_map)
