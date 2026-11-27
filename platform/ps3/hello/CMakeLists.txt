@@ -10,6 +10,6 @@ target_include_directories(duskonps3_hello PRIVATE ..)
 target_link_libraries(duskonps3_hello PRIVATE rsx gcm_sys io sysutil rt lv2 m)
 ps3_add_self(duskonps3_hello)
 ps3_add_pkg(duskonps3_hello
-    APPID     "DUSK00001"
-    CONTENTID "UP0001-DUSK00001_00-DUSKONPS3HELLO00"
+    APPID     "DUSK00099"
+    CONTENTID "UP0001-DUSK00099_00-DUSKONPS3HELLO00"
     TITLE     "DuskOnPS3 hardware check")
