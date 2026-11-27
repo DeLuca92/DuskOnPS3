@@ -20,8 +20,8 @@
 #include <sys/process.h>
 #include <sys/systime.h>
 
-#include <cell/msg_dialog.h>
-#include <cell/sysutil.h>
+#include "runtime/log.hpp"
+#include "runtime/screen.hpp"
 
 SYS_PROCESS_PARAM(1001, 0x100000);
 
@@ -39,12 +39,6 @@ void line(const char* fmt, ...) {
     g_report += buf;
     g_report += '\n';
     std::printf("%s\n", buf);
-}
-
-std::atomic<bool> g_dialog_done{false};
-void on_button(int, void*) { g_dialog_done = true; }
-void on_sysutil(uint64_t status, uint64_t, void*) {
-    if (status == CELL_SYSUTIL_REQUEST_EXITGAME) g_dialog_done = true;
 }
 
 bool check_threads() {
@@ -114,19 +108,12 @@ int main() {
     line("C++ exceptions: %s", exceptions_ok ? "OK" : "FAIL");
     line("timebase frequency: %llu Hz", (unsigned long long)sysGetTimebaseFrequency());
 
+    // A real console shows system dialogs only while the program keeps flipping frames.
+    tp3::screen::init();
+    line("screen: %ux%u", tp3::screen::width(), tp3::screen::height());
     write_report("/dev_hdd0/tmp/duskonps3_hello.txt");
     write_report("/dev_usb000/duskonps3_hello.txt");
-
-    cellSysutilRegisterCallback(0, on_sysutil, nullptr);
     std::string msg = g_report + "\nPress X to close.";
-    if (cellMsgDialogOpen2(CELL_MSGDIALOG_TYPE_SE_TYPE_NORMAL | CELL_MSGDIALOG_TYPE_BG_VISIBLE |
-                               CELL_MSGDIALOG_TYPE_BUTTON_TYPE_OK,
-                           msg.c_str(), on_button, nullptr, nullptr) == 0) {
-        while (!g_dialog_done) {
-            cellSysutilCheckCallback();
-            usleep(50 * 1000);
-        }
-    }
-    cellSysutilUnregisterCallback(0);
+    tp3::screen::message(msg.c_str());
     return 0;
 }
