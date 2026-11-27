@@ -1,11 +1,11 @@
-# Builds the DuskOnPS3 PKG and the hardware check PKG on every push to main and on manual runs.
+# Builds the DuskOnPS3 PKG and the hardware check PKG when started by hand (Actions tab ->
+# Build PKG -> Run workflow) or when a version tag v* is pushed.
 # The PKGs are attached to the run (Actions tab -> the run -> Artifacts). Pushing a tag v* also
 # publishes them on the Releases page. No game data is involved: the disc image is the player's.
 name: Build PKG
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 

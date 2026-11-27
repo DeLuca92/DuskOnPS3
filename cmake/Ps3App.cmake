@@ -34,7 +34,11 @@ include(cmake/PlatformLibs.cmake)
 # each other, so the whole set goes in one rescanned group.
 set(CMAKE_CXX_LINK_GROUP_USING_RESCAN "LINKER:--start-group" "LINKER:--end-group")
 set(CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED TRUE)
-set(TP3_GAME_LINK "$<LINK_GROUP:RESCAN,tp3_game,tp3_dusk,${JSYSTEM_LIBRARIES},tp3_aurora,tp3_aurora_mtx,tp3_borealis,tp3_nod,tp3_runtime,freeverb,tp3_miniz,tp3_xxhash,fmt::fmt,absl::flat_hash_map,absl::btree>")
+# Only this project's own archives go in the group; third-party ones (fmt, abseil, miniz, xxhash)
+# come in through the header targets' usage requirements, and CMake rejects a library that is
+# both in a group and a dependency of one of its members.
+set(TP3_GAME_LINK "$<LINK_GROUP:RESCAN,tp3_game,tp3_dusk,${JSYSTEM_LIBRARIES},tp3_aurora,tp3_borealis,tp3_nod,tp3_runtime>"
+    tp3_aurora_mtx freeverb tp3_miniz tp3_xxhash fmt::fmt absl::flat_hash_map absl::btree)
 
 set(TP3_MAIN_SOURCES ${CMAKE_SOURCE_DIR}/platform/ps3/main_ps3.cpp)
 
