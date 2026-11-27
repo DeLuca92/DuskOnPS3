@@ -122,6 +122,25 @@ ln -sfn ../../work/src/dusklight external/dusklight
 ./tools/ps3_build.sh build-ps3       # compiles the game libraries (milestone 0)
 ```
 
+## Built on melee-ps3
+
+[**Mayo1970/melee-ps3**](https://github.com/Mayo1970/melee-ps3), the native PS3 port of Super Smash
+Bros. Melee, is the main PS3-side foundation of this project. Its author recycled a GameCube emulator
+proof of concept into a GX/Gekko layer for the PS3: a GP thread that decodes the GameCube FIFO (CP, XF
+and BP registers) and an RSX backend behind a small interface (`GpBackend`: draw, EFB copy, TLUT load,
+present), with TEV → RSX fragment/vertex program generation at run time (`tevgen`, `fpgen`, `vpgen`,
+`xfgen`), vertex conversion on an SPU, SPU audio, and DualShock 3 / GameCube adapter input.
+
+Plan for DuskOnPS3:
+- **Milestone 2 (graphics):** start from melee-ps3's GP decoder and RSX backend, fed by Aurora's GX
+  FIFO, and extend it for what Twilight Princess needs and Melee does not (indirect texturing, TEV
+  compare, more EFB copy and texture formats).
+- **Milestone 3 (input, audio):** DualShock 3 mapping from melee-ps3's pad code; Dusklight's DSP
+  mixer moved to an SPU the way melee-ps3 runs its audio.
+
+melee-ps3 is GPL-2.0: when its code is brought in, DuskOnPS3 will be relicensed to GPL-2.0 and
+credited in NOTICE. Thanks to Mayo1970 for pointing this project at it.
+
 ## References
 
 These are the projects this port builds on or learns from. Mapping them was the first step.
@@ -138,7 +157,7 @@ These are the projects this port builds on or learns from. Mapping them was the 
 - [griches/PS5_Dusklight](https://github.com/griches/PS5_Dusklight), [HayatoG/dusklight](https://github.com/HayatoG/dusklight) (Switch).
 
 **PS3 ports of decompiled games**
-- [Mayo1970/melee-ps3](https://github.com/Mayo1970/melee-ps3): Melee (GameCube) on PS3, GX → RSX with runtime TEV/fragment/vertex program generation, SPU audio.
+- [Mayo1970/melee-ps3](https://github.com/Mayo1970/melee-ps3): Melee (GameCube) on PS3. **The PS3 foundation of this project** (see [Built on melee-ps3](#built-on-melee-ps3)).
 - [MattyKen619/Pikmin-PS3-Port](https://github.com/MattyKen619/Pikmin-PS3-Port): Pikmin (GameCube) on PS3, full game at 30 FPS on hardware.
 - [Gadega/ship-of-gadeguion](https://github.com/Gadega/ship-of-gadeguion): Ship of Harkinian (OoT) on PS3.
 - [rooklz/mkwps3](https://github.com/rooklz/mkwps3): Mario Kart Wii recompiled for PS3.
