@@ -1,0 +1,82 @@
+# Builds the DuskOnPS3 PKG and the hardware check PKG on every push to main and on manual runs.
+# The PKGs are attached to the run (Actions tab -> the run -> Artifacts). Pushing a tag v* also
+# publishes them on the Releases page. No game data is involved: the disc image is the player's.
+name: Build PKG
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      DUSKLIGHT_COMMIT: 77705f8bb95ef7b7dca4675b149c4bcb6a48da34
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: DuskOnPS3
+
+      - name: Host packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build libelf-dev libgmp-dev libssl-dev zlib1g-dev patch rsync
+
+      - name: Cache PS3 toolchain
+        id: cache-tc
+        uses: actions/cache@v4
+        with:
+          path: |
+            toolchain
+            PS3DK
+          key: ps3dk-v0.29.0-${{ hashFiles('DuskOnPS3/tools/setup_ps3dk.sh') }}
+
+      - name: PS3 toolchain and SDK
+        if: steps.cache-tc.outputs.cache-hit != 'true'
+        run: DuskOnPS3/tools/setup_ps3dk.sh "$GITHUB_WORKSPACE"
+
+      - name: Dusklight sources (pinned)
+        run: |
+          git init -q dusklight
+          git -C dusklight remote add origin https://github.com/TwilitRealm/dusklight.git
+          git -C dusklight fetch -q --depth 1 origin "$DUSKLIGHT_COMMIT"
+          git -C dusklight checkout -q FETCH_HEAD
+          git -C dusklight submodule update -q --init --depth 50 extern/aurora extern/borealis
+
+      - name: Dependencies and patched source mirror
+        working-directory: DuskOnPS3
+        run: |
+          ./tools/fetch_deps.sh ../work/deps
+          ./tools/sync_src.sh
+          mkdir -p external && ln -sfn ../../work/src/dusklight external/dusklight
+
+      - name: Build
+        working-directory: DuskOnPS3
+        run: |
+          TP3_JOBS=$(nproc) ./tools/ps3_build.sh build-ps3 duskonps3 || { tail -80 build-ps3/logs/build.log; exit 1; }
+          export PS3DEV=$GITHUB_WORKSPACE/toolchain/ps3dev PS3DK=$GITHUB_WORKSPACE/toolchain/ps3dev/ps3dk
+          export PSL1GHT=$PS3DK PATH=$PS3DEV/bin:$PS3DEV/ppu/bin:$PATH
+          cmake -S platform/ps3/hello -B build-hello -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/ps3-ppu.toolchain.cmake
+          cmake --build build-hello
+          mkdir -p out
+          cp build-ps3/duskonps3.pkg out/DuskOnPS3.pkg
+          cp build-hello/duskonps3_hello.pkg out/DuskOnPS3_hardware_check.pkg
+          cp build-ps3/link_report.txt out/ 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DuskOnPS3-${{ github.sha }}
+          path: DuskOnPS3/out/*
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: DuskOnPS3
+        run: gh release create "$GITHUB_REF_NAME" out/* --title "DuskOnPS3 $GITHUB_REF_NAME" --notes "Experimental build. Bring your own Twilight Princess GameCube disc image (GZ2E01). See the README for install steps." --prerelease

@@ -16,6 +16,8 @@ add_library(tp3_xxhash STATIC "${TP3_DEPS_DIR}/xxhash/xxhash.c")
 target_include_directories(tp3_xxhash SYSTEM PUBLIC "${TP3_DEPS_DIR}/xxhash")
 add_library(tp3_miniz STATIC "${TP3_DEPS_DIR}/miniz/miniz.c")
 target_include_directories(tp3_miniz SYSTEM PUBLIC "${TP3_DEPS_DIR}/miniz")
+# The PS3 SDK's struct stat has st_mtim but no st_mtime macro; zip timestamps are not used.
+target_compile_definitions(tp3_miniz PUBLIC MINIZ_NO_TIME=1)
 set(FMT_OS OFF CACHE BOOL "" FORCE)
 set(FMT_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory("${TP3_DEPS_DIR}/fmt" "${CMAKE_BINARY_DIR}/_deps/fmt" EXCLUDE_FROM_ALL SYSTEM)

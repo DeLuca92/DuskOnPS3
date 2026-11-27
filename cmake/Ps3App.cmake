@@ -1,0 +1,66 @@
+# Milestone 1: link the real game graph into a PS3 executable (after DuskOnVita's cmake/VitaApp.cmake, MIT).
+#
+#   tp3_link_probe   main + runtime + platform + game libraries, unresolved symbols allowed
+#   gen_stubs.py     every strong undefined symbol -> named trap stub (or zeroed data)
+#   duskonps3        same inputs + generated stubs, strict link -> SELF -> PKG
+#
+# The stub list (link_report.txt) is the measured porting backlog: what the PS3 build does not
+# provide yet (SDL3, WebGPU, ImGui/RmlUi, ...). Reaching a stub stops the game with its name on
+# screen and in the log.
+include_guard(GLOBAL)
+include(ps3-self)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+# Dusklight's own platform/UI layer (src/dusk) and its audio DSP emulation.
+set(TP3_DUSK_AUDIO_FILES
+        ${DUSK_ROOT}/src/dusk/audio/DuskAudioSystem.cpp
+        ${DUSK_ROOT}/src/dusk/audio/JASCriticalSection.cpp
+        ${DUSK_ROOT}/src/dusk/audio/DuskDsp.cpp
+        ${DUSK_ROOT}/src/dusk/audio/Adpcm.cpp
+        ${DUSK_ROOT}/src/dusk/audio/DspStub.cpp
+        ${DUSK_ROOT}/src/dusk/imgui/ImGuiAudio.cpp)
+# patches/dusklight/0004: the mods gfx service (WebGPU device access) is not built on the PS3.
+list(REMOVE_ITEM DUSK_FILES "${DUSK_ROOT}/src/dusk/mods/svc/gfx.cpp")
+add_library(tp3_dusk STATIC ${DUSK_FILES} ${TP3_DUSK_AUDIO_FILES} ${CMAKE_SOURCE_DIR}/platform/ps3/dusk/mods_gfx_ps3.cpp)
+target_link_libraries(tp3_dusk PUBLIC tp3_game_headers)
+target_precompile_headers(tp3_dusk PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_SOURCE_DIR}/platform/ps3/compat/tp3_prelude.h>"
+        "$<$<COMPILE_LANGUAGE:CXX>:${DUSK_ROOT}/include/dusk_pch.hpp>")
+
+add_subdirectory("${DUSK_ROOT}/libs/freeverb" "${CMAKE_BINARY_DIR}/_deps/freeverb" EXCLUDE_FROM_ALL)
+include(cmake/PlatformLibs.cmake)
+
+# GNU ld resolves static archives in one pass; the game, JSystem and platform libraries reference
+# each other, so the whole set goes in one rescanned group.
+set(CMAKE_CXX_LINK_GROUP_USING_RESCAN "LINKER:--start-group" "LINKER:--end-group")
+set(CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED TRUE)
+set(TP3_GAME_LINK "$<LINK_GROUP:RESCAN,tp3_game,tp3_dusk,${JSYSTEM_LIBRARIES},tp3_aurora,tp3_aurora_mtx,tp3_borealis,tp3_nod,tp3_runtime,freeverb,tp3_miniz,tp3_xxhash,fmt::fmt,absl::flat_hash_map,absl::btree>")
+
+set(TP3_MAIN_SOURCES ${CMAKE_SOURCE_DIR}/platform/ps3/main_ps3.cpp)
+
+add_executable(tp3_link_probe ${TP3_MAIN_SOURCES})
+target_link_libraries(tp3_link_probe PRIVATE ${TP3_GAME_LINK} tp3_platform_headers)
+target_include_directories(tp3_link_probe PRIVATE ${CMAKE_SOURCE_DIR}/platform/ps3)
+target_link_options(tp3_link_probe PRIVATE -Wl,--unresolved-symbols=ignore-all -Wl,-q)
+
+set(TP3_STUBS_C "${CMAKE_BINARY_DIR}/generated/tp3_stubs.c")
+add_custom_command(
+        OUTPUT "${TP3_STUBS_C}" "${CMAKE_BINARY_DIR}/link_report.txt"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/gen_stubs.py"
+                --elf "$<TARGET_FILE:tp3_link_probe>"
+                --nm "${PS3DEV}/ppu/bin/powerpc64-ps3-elf-nm"
+                --readelf "${PS3DEV}/ppu/bin/powerpc64-ps3-elf-readelf"
+                --cxxfilt "${PS3DEV}/ppu/bin/powerpc64-ps3-elf-c++filt"
+                --out "${TP3_STUBS_C}" --report "${CMAKE_BINARY_DIR}/link_report.txt"
+        DEPENDS tp3_link_probe "${CMAKE_SOURCE_DIR}/tools/gen_stubs.py"
+        COMMENT "Generating trap stubs for unresolved symbols"
+        VERBATIM)
+
+add_executable(duskonps3 ${TP3_MAIN_SOURCES} "${TP3_STUBS_C}")
+target_link_libraries(duskonps3 PRIVATE ${TP3_GAME_LINK} tp3_platform_headers)
+target_include_directories(duskonps3 PRIVATE ${CMAKE_SOURCE_DIR}/platform/ps3)
+ps3_add_self(duskonps3)
+ps3_add_pkg(duskonps3
+    APPID     "DUSK00001"
+    CONTENTID "UP0001-DUSK00001_00-DUSKONPS3000000"
+    TITLE     "DuskOnPS3")

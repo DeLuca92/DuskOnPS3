@@ -23,3 +23,6 @@ include(cmake/DusklightSources.cmake)
 
 # Milestone 0: every game TU compiles for powerpc64-ps3-elf.
 add_custom_target(tp3_m0_game_libs DEPENDS tp3_game ${JSYSTEM_LIBRARIES})
+
+# Milestone 1: whole-graph link with generated trap stubs -> SELF / PKG.
+include(cmake/Ps3App.cmake)
