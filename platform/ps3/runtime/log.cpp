@@ -4,7 +4,10 @@
 #include <cstdio>
 #include <cstring>
 
+#include <ctime>
 #include <unistd.h>
+
+#include <sysutil/sysutil.h>
 
 #include <sys/systime.h>
 
@@ -15,6 +18,15 @@ constexpr const char* UsbPaths[] = {"/dev_usb000/duskonps3.log", "/dev_usb001/du
                                     "/dev_usb006/duskonps3.log"};
 bool g_ready = false;
 unsigned long long g_start = 0;
+int g_tzMinutes = 0; // the console's time zone (system settings), applied to the RTC's UTC time
+
+// Wall-clock time of day in the console's time zone, "HH:MM:SS".
+void wall_clock(char (&out)[12]) noexcept {
+    const std::time_t now = std::time(nullptr) + std::time_t(g_tzMinutes) * 60;
+    std::tm tm{};
+    gmtime_r(&now, &tm);
+    std::snprintf(out, sizeof out, "%02d:%02d:%02d", tm.tm_hour, tm.tm_min, tm.tm_sec);
+}
 
 unsigned long long now_ms() noexcept {
     const unsigned long long freq = sysGetTimebaseFrequency();
@@ -34,6 +46,15 @@ void log_init() noexcept {
         g_ready = true;
     }
     g_start = now_ms();
+    int tz = 0;
+    if (sysUtilGetSystemParamInt(SYSUTIL_SYSTEMPARAM_ID_TIMEZONE, &tz) == 0) g_tzMinutes = tz;
+    char date[32] = "?";
+    const std::time_t now = std::time(nullptr) + std::time_t(g_tzMinutes) * 60;
+    std::tm tm{};
+    gmtime_r(&now, &tm);
+    std::strftime(date, sizeof date, "%Y-%m-%d %H:%M:%S", &tm);
+    std::printf("=== run started %s (console time, UTC%+d:%02d) ===\n", date, g_tzMinutes / 60,
+                (g_tzMinutes < 0 ? -g_tzMinutes : g_tzMinutes) % 60);
 }
 
 void log_line(const char* fmt, ...) noexcept {
@@ -42,7 +63,9 @@ void log_line(const char* fmt, ...) noexcept {
     va_start(ap, fmt);
     std::vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    std::printf("[%7llu ms] [duskonps3] %s\n", now_ms() - g_start, buf);
+    char clock[12];
+    wall_clock(clock);
+    std::printf("[%s %7llu ms] [duskonps3] %s\n", clock, now_ms() - g_start, buf);
     std::fflush(stdout);
 }
 
