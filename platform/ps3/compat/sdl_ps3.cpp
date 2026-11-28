@@ -8,8 +8,8 @@
 //   errors       a per-process last-error string
 //   paths        the app folder on the HDD; files and folders through newlib (lv2 fs)
 //   IO streams   SDL_IOStream over FILE*
-//   audio        no device yet (milestone 3): opening a stream fails with an error, as SDL does
-//                when there is no audio device, and Dusklight then runs without sound
+//   audio        the stream callback paced at 48 kHz by a PS3 thread; samples dropped until
+//                milestone 3 (cellAudio)
 //   input        no keyboard or mouse; no sensors
 //   properties   accepted and dropped (window creation properties; there is no window)
 #include <SDL3/SDL_audio.h>
@@ -27,6 +27,7 @@
 #include <SDL3/SDL_thread.h>
 #include <SDL3/SDL_timer.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdio>
@@ -239,16 +240,95 @@ bool SDL_WriteU16LE(SDL_IOStream* dst, Uint16 value) { return write_le(dst, valu
 bool SDL_WriteU32LE(SDL_IOStream* dst, Uint32 value) { return write_le(dst, value, 4); }
 bool SDL_WriteS32LE(SDL_IOStream* dst, Sint32 value) { return write_le(dst, Uint32(value), 4); }
 
-// --- audio (milestone 3) ---
-SDL_AudioStream* SDL_OpenAudioDeviceStream(SDL_AudioDeviceID, const SDL_AudioSpec*, SDL_AudioStreamCallback, void*) {
-    tp3::log_line("audio: no PS3 audio output yet (milestone 3); running without sound");
-    SDL_SetError("No audio device (DuskOnPS3 milestone 1)");
+// --- audio ---
+// Dusklight's sound runs from SDL's stream callback: each time the device wants samples, the game's
+// DSP emulation renders the next frames (DuskAudioSystem.cpp GetNewAudio). With no callback the
+// game's audio thread never advances and anything that waits for sound stalls. So the stream exists
+// and a PS3 thread calls the callback at the real 48 kHz pace; the rendered samples are dropped
+// until milestone 3 sends them to cellAudio.
+} // extern "C"
+
+struct SDL_AudioStream {
+    SDL_AudioSpec spec{};
+    SDL_AudioStreamCallback callback = nullptr;
+    void* userdata = nullptr;
+    pthread_t thread{};
+    std::atomic<bool> quit{false};
+    std::atomic<bool> playing{false};
+    std::atomic<uint64_t> bytesIn{0};
+};
+
+namespace {
+void* audio_pump(void* arg) {
+    auto* st = static_cast<SDL_AudioStream*>(arg);
+    const int frameBytes = int(sizeof(float)) * (st->spec.channels > 0 ? st->spec.channels : 2);
+    const int rate = st->spec.freq > 0 ? st->spec.freq : 48000;
+    uint64_t last = SDL_GetTicksNS();
+    uint64_t owedFrames = 0, reported = 0;
+    while (!st->quit.load()) {
+        usleep(5000);
+        const uint64_t now = SDL_GetTicksNS();
+        const uint64_t elapsed = now - last;
+        last = now;
+        if (!st->playing.load() || !st->callback) continue;
+        owedFrames += elapsed * uint64_t(rate) / SDL_NS_PER_SECOND;
+        if (owedFrames > uint64_t(rate) / 10) owedFrames = uint64_t(rate) / 10; // no catch-up after a stall
+        const int needed = int(owedFrames) * frameBytes;
+        if (needed <= 0) continue;
+        st->callback(st->userdata, st, needed, needed);
+        owedFrames = 0;
+        if (now - reported > 10ull * SDL_NS_PER_SECOND) {
+            reported = now;
+            tp3::log_line("audio: game sound engine running (%llu KiB rendered, output in milestone 3)",
+                          (unsigned long long)(st->bytesIn.load() >> 10));
+        }
+    }
     return nullptr;
 }
-void SDL_DestroyAudioStream(SDL_AudioStream*) {}
-bool SDL_PutAudioStreamData(SDL_AudioStream*, const void*, int) { return false; }
-bool SDL_PauseAudioStreamDevice(SDL_AudioStream*) { return false; }
-bool SDL_ResumeAudioStreamDevice(SDL_AudioStream*) { return false; }
+}  // namespace
+
+extern "C" {
+SDL_AudioStream* SDL_OpenAudioDeviceStream(SDL_AudioDeviceID, const SDL_AudioSpec* spec,
+                                           SDL_AudioStreamCallback callback, void* userdata) {
+    auto* st = new SDL_AudioStream;
+    if (spec) st->spec = *spec;
+    st->callback = callback;
+    st->userdata = userdata;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, 1024 * 1024); // renders the game's DSP mix
+    if (pthread_create(&st->thread, &attr, audio_pump, st) != 0) {
+        pthread_attr_destroy(&attr);
+        delete st;
+        SDL_SetError("Couldn't start the audio thread");
+        return nullptr;
+    }
+    pthread_attr_destroy(&attr);
+    tp3::log_line("audio: stream %d ch %d Hz, sound engine paced by a PS3 thread (no output yet)",
+                  st->spec.channels, st->spec.freq);
+    return st;
+}
+void SDL_DestroyAudioStream(SDL_AudioStream* st) {
+    if (!st) return;
+    st->quit = true;
+    pthread_join(st->thread, nullptr);
+    delete st;
+}
+bool SDL_PutAudioStreamData(SDL_AudioStream* st, const void*, int len) {
+    if (!st) return false;
+    st->bytesIn += uint64_t(len > 0 ? len : 0);
+    return true;
+}
+bool SDL_PauseAudioStreamDevice(SDL_AudioStream* st) {
+    if (!st) return false;
+    st->playing = false;
+    return true;
+}
+bool SDL_ResumeAudioStreamDevice(SDL_AudioStream* st) {
+    if (!st) return false;
+    st->playing = true;
+    return true;
+}
 
 // --- keyboard, mouse, sensors, clipboard ---
 const bool* SDL_GetKeyboardState(int* numkeys) {
