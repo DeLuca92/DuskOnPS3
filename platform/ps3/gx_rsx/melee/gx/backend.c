@@ -216,6 +216,13 @@ static struct {
 // The A/B bits for one draw setup, read once, so the memos and the work they guard see the same modes.
 static unsigned draw_ab;
 
+#if TARGET_PS3
+// DuskOnPS3: the pad's graphics switches (runtime/debug_keys.cpp): bit 0 no fog, bit 1 no indirect,
+// bit 2 no draws into offscreen frame buffers (shadows, blur), bit 3 no TEV compare stages.
+static volatile u32 tp3_debug;
+static bool off_active;
+#endif
+
 static void unsupported(u32 bit, const char* what)
 {
     if (!(stats.unsupported & bit)) {
@@ -542,7 +549,7 @@ static u16 build_tev(const GpState* s, int numtexgens, u32 tco, TevConfig* cfg, 
     }
 #if TARGET_PS3
     // DuskOnPS3: indirect texturing (tevgen.c ind_coord).
-    cfg->nind = (u8) ((s->bp[0x00] >> 16) & 7);
+    cfg->nind = (tp3_debug & 2) ? 0 : (u8) ((s->bp[0x00] >> 16) & 7);
     if (cfg->nind > 4) {
         cfg->nind = 4;
     }
@@ -602,8 +609,8 @@ static u16 build_tev(const GpState* s, int numtexgens, u32 tco, TevConfig* cfg, 
         st->alp.scale = (ac >> 20) & 3;
         st->alp.dest = (ac >> 22) & 3;
 #if TARGET_PS3
-        // DuskOnPS3: tevgen.c draws compare stages (bias 3 kept).
-        if (false) {
+        // DuskOnPS3: tevgen.c draws compare stages (bias 3 kept), unless the pad switch is on.
+        if ((tp3_debug & 8) && (st->col.bias == 3 || st->alp.bias == 3)) {
 #else
         if (st->col.bias == 3 || st->alp.bias == 3) {
 #endif
@@ -686,6 +693,11 @@ static u16 build_tev(const GpState* s, int numtexgens, u32 tco, TevConfig* cfg, 
     if (cfg->fog == 1 || cfg->fog == 3) {
         cfg->fog = FOG_NONE;
     }
+#if TARGET_PS3
+    if (tp3_debug & 1) {
+        cfg->fog = FOG_NONE;
+    }
+#endif
     if (cfg->fog != FOG_NONE) {
         fog_values(s, fog_param, fog_color, &ortho);
         cfg->fog_ortho = ortho;
@@ -773,6 +785,9 @@ static u32 tev_key(const GpState* s, u32 numtexgens, u32 tco, u32 key[TEV_KEY_WO
     key[3] = key[2] != 0 ? s->bp[0xF4] & 0xFFFFFF : 0;
     key[4] = tco;
     key[5] = key[2] != 0 ? s->bp[0x43] & 0x40 : 0;
+#if TARGET_PS3
+    key[5] |= tp3_debug << 16;
+#endif
     return n;
 }
 
@@ -2353,6 +2368,11 @@ static void draw(GpState* s, int prim, int vat, u32 count, const u8* data)
     if (nidx == 0) {
         return;
     }
+#if TARGET_PS3
+    if ((tp3_debug & 4) && off_active) {
+        return;
+    }
+#endif
     ps3_diag.gp_draw = stats.draws;
     if (batch.open && batch.writes == s->writes && batch.vat == vat && batch.family == family &&
         !(ps3_diag.gx_ab & 1)) {
@@ -3510,6 +3530,13 @@ void gx_rsx_present(u32 xfb)
             if ((stats.presents + 1) % PS3_DUMP_FRAMES == 0 && stats.presents < (TARGET_PS3 ? 2 : 6) * PS3_DUMP_FRAMES) {
                 dev_debug_dump("xfb", stats.presents + 1, xfbs[i].mem, EFB_PITCH, xfbs[i].width, xfbs[i].height);
             }
+#if TARGET_PS3
+            // DuskOnPS3: SELECT + START on the pad (runtime/debug_keys.cpp) asks for this frame.
+            if (tp3_debug & 0x10000) {
+                tp3_debug &= ~0x10000u;
+                dev_debug_dump("shot", stats.presents + 1, xfbs[i].mem, EFB_PITCH, xfbs[i].width, xfbs[i].height);
+            }
+#endif
 #endif
             dev_present(xfbs[i].offset, EFB_PITCH, xfbs[i].width, xfbs[i].height, screen.wide, &screen.overlay);
             if (ps3_diag.gx_ab & 512) {
@@ -3555,6 +3582,8 @@ void gx_rsx_set_screen(void (*fn)(GxRsxScreen* out))
 }
 
 #if TARGET_PS3
+void tp3_gx_set_debug(u32 flags) { tp3_debug = flags; }
+
 // DuskOnPS3: log the next n draws and copies (as the first 120 are).
 void tp3_gx_trace(u32 n) { trace_left = n; }
 
@@ -3565,7 +3594,7 @@ void tp3_gx_trace(u32 n) { trace_left = n; }
 // EFB stays as it was. Like Aurora's, a new one starts cleared.
 static DevTarget efb_main;
 static DevTarget efb_off;
-static bool off_ready, off_active;
+static bool off_ready;
 
 void tp3_gx_offscreen_begin(u32 w, u32 h)
 {

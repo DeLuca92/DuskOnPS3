@@ -113,7 +113,14 @@ Commit before building a test PKG so the XMB title has a clean build number. A f
   never committed). Public PKGs will need an original logo.
 - Don't post console IDs (IDPS/PSID) anywhere.
 
-## Build #38 (untested)
+## Build #39: pad debug switches (runtime/debug_keys.cpp)
+#38 on the console: sound right (0 short blocks), DualShock works, game playable, the 608x448
+strip fixed. Still wrong: Link / Epona drawn as flat cream silhouettes on the title; in game Link and
+the ground invisible; menu text shows wrong symbols. Hold SELECT and press: L1 bloom mode, R1 depth of
+field mode, L2 fog, R2 indirect, △ offscreen draws (shadows, blur), □ TEV compare, START save the
+frame (/dev_hdd0/tmp/duskonps3_shot_*.raw). The run log records each switch.
+
+## Build #38
 - #37 died at once: `SDL_GetTicks` (used by the pad code) was not in the SDL shim, so it was a stub
   trap. Added; `tools/ps3_build.sh` now fails when the link has stub symbols not listed in
   `tools/stubs_baseline.txt`.

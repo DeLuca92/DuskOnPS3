@@ -68,6 +68,23 @@ void set_rumble(SDL_Gamepad& g, Uint16 low, Uint16 high) {
 }
 } // namespace
 
+// runtime/debug_keys.cpp: SELECT + L1 / R1 / L2 / R2 (graphics switches); weak for the probe link.
+extern "C" __attribute__((weak)) void tp3_debug_key(int key);
+
+namespace {
+void debug_keys(const SDL_Gamepad& g) {
+    static bool held[7];
+    const padData& d = g.data;
+    const bool on[7] = {d.BTN_SELECT && d.BTN_L1, d.BTN_SELECT && d.BTN_R1, d.BTN_SELECT && d.BTN_L2,
+                        d.BTN_SELECT && d.BTN_R2, d.BTN_SELECT && d.BTN_TRIANGLE, d.BTN_SELECT && d.BTN_SQUARE,
+                        d.BTN_SELECT && d.BTN_START};
+    for (int k = 0; k < 7; k++) {
+        if (on[k] && !held[k] && tp3_debug_key) tp3_debug_key(k);
+        held[k] = on[k];
+    }
+}
+} // namespace
+
 int tp3_pad_poll(Tp3PadChange* out, int max) {
     int n = 0;
     if (!g_init) {
@@ -101,6 +118,7 @@ int tp3_pad_poll(Tp3PadChange* out, int max) {
         }
         padData d;
         if (ioPadGetData(u32(i), &d) == 0 && d.len > 0) g.data = d;
+        if (g.player == 0) debug_keys(g);
         if (g.rumbleUntil != 0 && now >= g.rumbleUntil) {
             g.rumbleUntil = 0;
             set_rumble(g, 0, 0);

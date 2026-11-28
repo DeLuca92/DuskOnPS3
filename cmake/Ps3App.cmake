@@ -73,7 +73,8 @@ endif ()
 set(TP3_GAME_LINK "$<LINK_GROUP:RESCAN,tp3_game,tp3_dusk,${JSYSTEM_LIBRARIES},tp3_aurora,tp3_borealis,tp3_nod,tp3_runtime,${TP3_GX_LIB}>"
     tp3_aurora_mtx freeverb tp3_miniz tp3_xxhash fmt::fmt absl::flat_hash_map absl::btree)
 
-set(TP3_MAIN_SOURCES ${CMAKE_SOURCE_DIR}/platform/ps3/main_ps3.cpp)
+set(TP3_MAIN_SOURCES ${CMAKE_SOURCE_DIR}/platform/ps3/main_ps3.cpp
+        ${CMAKE_SOURCE_DIR}/platform/ps3/runtime/debug_keys.cpp)
 
 add_executable(tp3_link_probe ${TP3_MAIN_SOURCES})
 target_link_libraries(tp3_link_probe PRIVATE ${TP3_GAME_LINK} tp3_platform_headers)
