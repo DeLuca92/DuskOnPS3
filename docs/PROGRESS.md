@@ -1,6 +1,6 @@
 # DuskOnPS3 — progress log and handoff notes
 
-Last updated: 2026-11-27 (end of day 1). Current build: **v0.2 #32**. Read this first when picking the
+Last updated: 2026-11-28. Current build: **v0.2 #35**. Read this first when picking the
 work up again; `docs/M2_PLAN.md` has the graphics design in detail.
 
 ## Where things stand
@@ -9,11 +9,19 @@ work up again; `docs/M2_PLAN.md` has the graphics design in detail.
 | --- | --- |
 | M0: game + JSystem compile for the PPU | ✅ |
 | M1: the game loop runs on a real PS3 (null graphics) | ✅ tag `v0.1.0-m1` |
-| M2: graphics on the RSX through melee-ps3's GP decoder and backend | 🚧 first game frames on screen |
+| M2: graphics on the RSX through melee-ps3's GP decoder and backend | 🚧 title scene full screen (#35) |
 | M3: DualShock 3, sound output (cellAudio) | ⏳ |
 | M4: performance (30 fps with graphics), 720p, real-hardware polish | ⏳ |
 
-**Last console result (#30/#31):** the Nintendo logo appeared, drawn by the RSX, but off centre; then
+**Latest (#35):** the title scene (Link on Epona, castle tower, sky) fills the screen with its
+textures and colours, ~40 fps by eye, no sound yet. Wrong still: blown-out bright areas (the glow /
+bloom passes), parts of Epona and of the background missing, a 32-pixel black strip on the right and
+bottom of the 640x480 frame (content ends at 608x448). Fixed on the way: #34 offscreen frame buffers
+(a second EFB target; before it every frame was opaque black), #35 the GX 342-pixel scissor box
+offset (BP 0x59) that Aurora's GXInit leaves out (the picture sat in the bottom-right corner).
+Dumps are now two `duskonps3_xfb_150|300_640x480.raw`.
+
+**Earlier (#30/#31):** the Nintendo logo appeared, drawn by the RSX, but off centre; then
 the logo scene, opening scene, title scene (Link, Midna, Epona) and the attract demo (PLAY_SCENE +
 MOVIE_PLAYER) ran for minutes with no picture after the logo. 17-30 fps logic, sound engine at the
 right pace, no stall.
