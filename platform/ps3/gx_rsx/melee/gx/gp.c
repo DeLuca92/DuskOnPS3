@@ -421,6 +421,12 @@ static inline u32 bp_store(Gens* g, u32 v)
     return reg;
 }
 
+#if TARGET_PS3
+// DuskOnPS3: defined with the extension commands (gx_rsx/aurora_ext.inc).
+static u32 aurora_copy_value(u32 v);
+static bool aurora_copy_z;
+#endif
+
 static void bp_write(Gens* g, u32 v)
 {
     u32 reg = bp_store(g, v), value = state.bp[reg];
@@ -448,10 +454,26 @@ static void bp_write(Gens* g, u32 v)
     case BP_EFB_COPY:
         if (backend->efb_copy != NULL) {
             ps3_diag.gp_site = "EFB copy";
+#if TARGET_PS3
+            // DuskOnPS3: Aurora keeps the copy format in LOAD_COPY_DST; depth copies switch the PE format.
+            state.bp[BP_EFB_COPY] = aurora_copy_value(value);
+            if (aurora_copy_z && !((value >> 14) & 1)) {
+                u32 pe = state.bp[0x43];
+
+                state.bp[0x43] = (pe & ~7u) | 3;
+                backend->efb_copy(&state);
+                state.bp[0x43] = pe;
+                break;
+            }
+#endif
             backend->efb_copy(&state);
         }
         break;
     case BP_LOAD_TLUT1:
+#if TARGET_PS3
+        // DuskOnPS3: the address and size arrive after this write (LOAD_TLUT); the load runs there.
+        break;
+#endif
         if (backend->tlut_load != NULL) {
             ps3_diag.gp_site = "TLUT load";
             backend->tlut_load(&state);
@@ -466,6 +488,11 @@ static void bp_write(Gens* g, u32 v)
 }
 
 static void run_list(u32 paddr, u32 size);
+
+#if TARGET_PS3
+// DuskOnPS3: Aurora's FIFO extension commands (opcode 0x50), see gx_rsx/aurora_ext.inc.
+#include "aurora_ext.inc"
+#endif
 
 // Copies posted (GX thread) and made (GP thread); copy_waiting with the SEQ_CST pair as fifo.c's cons_waiting.
 static u32 copies_posted;
@@ -665,6 +692,14 @@ static bool run_command(Src* s, bool in_list)
         bp_write(&g, be32(p));
         gens_store(&g);
         break;
+#if TARGET_PS3
+    case AURORA_OP:
+        // DuskOnPS3: Aurora's extension commands.
+        if (!aurora_command(s)) {
+            return false;
+        }
+        break;
+#endif
     case OP_PS3_MEM_CHANGED:
         if ((p = take(s, 8)) == NULL) {
             return false;

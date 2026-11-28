@@ -15,6 +15,7 @@
 #include <aurora/gfx.h>
 #include <aurora/time.hpp>
 
+#include "gx/command_processor.hpp"
 #include "gx/fifo.hpp"
 #include "gx/gx.hpp"
 #include "input.hpp"
@@ -125,12 +126,21 @@ void end_frame() noexcept {
   ++g_frames;
   tp3::frame_done();
   if (g_frames <= 3) tp3::log_line("frame %u done", g_frames);
-  // Milestone 1 heartbeat: the screen fades between two dusk colours while the game loop runs,
-  // and the log notes progress every 300 frames.
+#if TP3_GX_RSX
+  // Milestone 2: the game's EFB, through melee-ps3's RSX backend.
+  tp3::screen::present_game_frame();
+#else
+  // Milestone 1 heartbeat: the screen fades between two dusk colours while the game loop runs.
   const unsigned phase = g_frames % 120;
   const unsigned t = phase < 60 ? phase : 120 - phase;
   const uint32_t r = 0x30 + t, g = 0x18 + t / 3, b = 0x40 + t / 2;
   tp3::screen::clear_and_flip((r << 16) | (g << 8) | b);
+#endif
+  if (g_frames % 300 == 0) {
+    const AuroraStats* stats = aurora_get_stats();
+    tp3::log_line("frame %u: %u draws, %u texture uploads", g_frames, stats->drawCallCount,
+                  stats->lastTextureUploadSize);
+  }
   tp3::set_phase("between frames");
   if (g_frames % 300 == 0) {
     const AuroraStats* stats = aurora_get_stats();
@@ -147,6 +157,19 @@ bool uses_reversed_z() noexcept { return false; } // the null renderer draws not
 } // namespace aurora::gfx
 float aurora_get_fps() { return 30.f; } // settings overlay only
 void aurora_enable_vsync(bool) {}        // the display always flips at vsync (runtime/screen.cpp)
+
+#if TP3_GX_RSX
+// Aurora's FIFO processor (lib/gx/command_processor.cpp) is replaced on the PS3: the bytes go as they
+// are to melee-ps3's GP decoder and RSX backend (gx_rsx/gx_glue.c, docs/M2_PLAN.md).
+extern "C" int tp3_gx_submit(const uint8_t* data, uint32_t size);
+namespace aurora::gx::fifo {
+ProcessResult process(const uint8_t* data, uint32_t size) noexcept {
+  const bool drawDone = tp3_gx_submit(data, size) != 0;
+  return {size, drawDone};
+}
+void clear_draw_cache() noexcept {}
+} // namespace aurora::gx::fifo
+#endif
 
 // C API bindings (same set as lib/aurora.cpp)
 AuroraInfo aurora_initialize(int argc, char* argv[], const AuroraConfig* config) {

@@ -1,2 +1,5 @@
 build-*/
 external/
+
+# Local XMB pictures made from the player's own artwork (not distributed)
+platform/ps3/pkg/*.local.png

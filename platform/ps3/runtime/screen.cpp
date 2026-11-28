@@ -15,6 +15,89 @@
 #include <sysutil/video.h>
 
 namespace tp3::screen {
+#if TP3_GX_RSX
+// Milestone 2: melee-ps3's RSX device owns the display (lv2 allows one rsxInit), so the screen is a
+// display copy of the EFB presented through it (gx_rsx/gx_glue.c). System dialogs still need frames
+// to keep coming, which presenting provides.
+} // namespace tp3::screen
+
+extern "C" {
+int tp3_gx_init(void);
+void tp3_gx_set_clear_color(uint32_t rgb);
+void tp3_gx_present(uint32_t efb_w, uint32_t efb_h);
+void tp3_gx_stop(void);
+void tp3_gx_set_overlay(int on);
+}
+
+namespace tp3::screen {
+namespace {
+bool g_ready = false;
+uint32_t g_width = 0, g_height = 0;
+volatile bool g_exit = false;
+volatile int g_dialogResult = 0;
+
+void on_sysutil(u64 status, u64, void*) {
+    if (status == SYSUTIL_EXIT_GAME) g_exit = true;
+    else if (status == SYSUTIL_DRAW_BEGIN) tp3_gx_set_overlay(1);
+    else if (status == SYSUTIL_DRAW_END) tp3_gx_set_overlay(0);
+}
+void on_dialog(msgButton button, void*) {
+    g_dialogResult = button == MSG_DIALOG_BTN_OK ? 1 : (button == MSG_DIALOG_BTN_NONE ? -1 : 2);
+}
+void at_exit() { tp3_gx_stop(); }
+} // namespace
+
+bool init() noexcept {
+    if (g_ready) return true;
+    if (!tp3_gx_init()) {
+        tp3::log_line("screen: the RSX backend did not start");
+        return false;
+    }
+    videoState state;
+    videoResolution res;
+    if (videoGetState(0, 0, &state) == 0 && videoGetResolution(state.displayMode.resolution, &res) == 0) {
+        g_width = res.width;
+        g_height = res.height;
+    }
+    sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, on_sysutil, nullptr);
+    std::atexit(at_exit);
+    g_ready = true;
+    tp3::log_line("screen: %ux%u through melee-ps3's RSX backend", g_width, g_height);
+    return true;
+}
+
+bool ready() noexcept { return g_ready; }
+uint32_t width() noexcept { return g_width; }
+uint32_t height() noexcept { return g_height; }
+bool exit_requested() noexcept { return g_exit; }
+
+void present_game_frame() noexcept {
+    sysUtilCheckCallback();
+    tp3_gx_present(640, 480);
+}
+
+void clear_and_flip(uint32_t rgb) noexcept {
+    sysUtilCheckCallback();
+    if (!g_ready) return;
+    tp3_gx_set_clear_color(rgb);
+    tp3_gx_present(640, 480);
+}
+
+bool message(const char* text, int seconds) noexcept {
+    if (!g_ready && !init()) return false;
+    g_dialogResult = 0;
+    const msgType type = msgType(MSG_DIALOG_NORMAL | (seconds > 0 ? 0 : MSG_DIALOG_BTN_TYPE_OK) |
+                                 MSG_DIALOG_DISABLE_CANCEL_ON);
+    if (msgDialogOpen2(type, text, on_dialog, nullptr, nullptr) != 0) return false;
+    if (seconds > 0) msgDialogClose(float(seconds) * 1000.f);
+    while (g_dialogResult == 0 && !g_exit) clear_and_flip(0x101018);
+    msgDialogAbort();
+    for (int i = 0; i < 10; i++) clear_and_flip(0x101018);
+    return true;
+}
+} // namespace tp3::screen
+#else
+
 namespace {
 constexpr uint32_t CommandBufferSize = 0x100000;
 // Main-memory area the RSX maps (command buffer and anything it reads from main memory). The null
@@ -157,7 +240,10 @@ bool message(const char* text, int seconds) noexcept {
     for (int i = 0; i < 10; i++) clear_and_flip(0x101018); // let the dialog fade out
     return true;
 }
+void present_game_frame() noexcept { clear_and_flip(0x302040); }
 } // namespace tp3::screen
+#endif
+
 
 extern "C" void tp3_fatal_screen(const char* title, const char* detail) {
     std::string text = std::string(title) + "\n\n" + (detail ? detail : "") +

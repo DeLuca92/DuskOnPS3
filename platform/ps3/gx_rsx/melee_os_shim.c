@@ -139,7 +139,7 @@ bool ps3_mem_add_region(void* base, u32 size) {
 }
 
 /* Host pointer -> "physical" address (0 when outside every region). */
-u32 tp3_gp_ptr_to_phys(const void* p) {
+u32 tp3_gp_ptr_to_phys(void* p) {
     const uintptr_t a = (uintptr_t)p;
     for (int i = 0; i < g_region_count; i++)
         if (a >= g_regions[i].base && a - g_regions[i].base < g_regions[i].size)
@@ -164,7 +164,7 @@ static u32 g_page_stamp[PS3_PHYS_LIMIT >> PAGE_SHIFT];
 static volatile u32 g_stamp = 1;
 
 void ps3_mem_written(const void* p, u32 size) {
-    const u32 phys = tp3_gp_ptr_to_phys(p);
+    const u32 phys = tp3_gp_ptr_to_phys((void*)p);
     if (!phys || !size) return;
     const u32 s = __sync_add_and_fetch(&g_stamp, 1);
     for (u32 page = phys >> PAGE_SHIFT; page <= (phys + size - 1) >> PAGE_SHIFT; page++)

@@ -47,7 +47,10 @@ set(CMAKE_CXX_LINK_GROUP_USING_RESCAN_SUPPORTED TRUE)
 # Only this project's own archives go in the group; third-party ones (fmt, abseil, miniz, xxhash)
 # come in through the header targets' usage requirements, and CMake rejects a library that is
 # both in a group and a dependency of one of its members.
-set(TP3_GAME_LINK "$<LINK_GROUP:RESCAN,tp3_game,tp3_dusk,${JSYSTEM_LIBRARIES},tp3_aurora,tp3_borealis,tp3_nod,tp3_runtime>"
+if (TP3_GX_RSX)
+    set(TP3_GX_LIB tp3_gx_rsx)
+endif ()
+set(TP3_GAME_LINK "$<LINK_GROUP:RESCAN,tp3_game,tp3_dusk,${JSYSTEM_LIBRARIES},tp3_aurora,tp3_borealis,tp3_nod,tp3_runtime,${TP3_GX_LIB}>"
     tp3_aurora_mtx freeverb tp3_miniz tp3_xxhash fmt::fmt absl::flat_hash_map absl::btree)
 
 set(TP3_MAIN_SOURCES ${CMAKE_SOURCE_DIR}/platform/ps3/main_ps3.cpp)
@@ -74,7 +77,14 @@ add_executable(duskonps3 ${TP3_MAIN_SOURCES} "${TP3_STUBS_C}")
 target_link_libraries(duskonps3 PRIVATE ${TP3_GAME_LINK} tp3_platform_headers)
 target_include_directories(duskonps3 PRIVATE ${CMAKE_SOURCE_DIR}/platform/ps3)
 ps3_add_self(duskonps3)
+# The XMB icon: platform/ps3/pkg/ICON0.local.png when present (made locally from the player's own
+# artwork, never committed), else PS3DK's default.
+set(TP3_ICON_ARGS)
+if (EXISTS "${CMAKE_SOURCE_DIR}/platform/ps3/pkg/ICON0.local.png")
+    set(TP3_ICON_ARGS ICON "${CMAKE_SOURCE_DIR}/platform/ps3/pkg/ICON0.local.png")
+endif ()
 ps3_add_pkg(duskonps3
     APPID     "DUSK00001"
     CONTENTID "UP0001-DUSK00001_00-DUSKONPS3000000"
-    TITLE     "DuskOnPS3")
+    TITLE     "DuskOnPS3"
+    ${TP3_ICON_ARGS})
