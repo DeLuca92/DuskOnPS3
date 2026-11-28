@@ -39,10 +39,25 @@ Development is public: progress, technical problems and experimental builds will
 | --- | --- |
 | Toolchain: C++20 on the PPU | ✅ PS3DK, GCC 16.1 (`powerpc64-ps3-elf`): C++20 compiles, 32-bit pointers, big-endian, signed `char` |
 | M0: every game and JSystem source compiles for the PPU | ✅ 2026-11-27: ~1,400 files, 0 errors, 3 small patches (see below) |
-| M1: full link with trap stubs, boots to `main()` on a real PS3 (log file on the HDD) | 🚧 next |
-| M2: Aurora GX → RSX backend, title screen | ⏳ |
+| M1: the game runs its loop on a real PS3 (null graphics, log file on the HDD) | ✅ 2026-11-27: game loop running frame after frame on a real console |
+| M2: Aurora GX → RSX backend (from melee-ps3), title screen | 🚧 next |
 | M3: audio on an SPU, DualShock 3, saves | ⏳ |
 | M4: real hardware, performance work towards 30 FPS | ⏳ |
+
+### Milestone 1 notes
+
+On a real PS3 (HEN), from the disc image on the internal HDD: Dusklight's start-up, config, Aurora,
+mods loader, the game loop, the logo scene and every frame's GX work run; the screen pulses between
+two colours each frame (no RSX renderer yet). What it took, in order of the console runs:
+- a PS3 platform layer (`platform/ps3`): Aurora glue and window without WebGPU/SDL, display and
+  system dialogs on the RSX, run log and watchdog, the SDL3 calls the desktop code makes answered on
+  PS3 services, no symbol manifest, networking unavailable;
+- memory: a 160 MiB malloc arena (PS3DK's 64 MiB default cannot hold the 64 MiB MEM1; 180 MiB left
+  too little for thread stacks), 256 KiB default thread stacks instead of 64 KiB;
+- the audio stream callback paced at 48 kHz so the game's sound engine advances;
+- **Aurora on a big-endian host** (`patches/aurora/0002`): its `bswap` swapped unconditionally, so
+  every GX FIFO command was written byte-reversed; and the FIFO is processed on the game thread.
+244 symbols remain trap stubs, all ImGui/RmlUi developer UI that the game path never reaches.
 
 ### Milestone 0 notes
 
