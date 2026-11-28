@@ -1,6 +1,6 @@
 // The rest of the SDL3 surface the desktop code names, answered for a console with one fixed display
 // and no SDL devices:
-//   gamepads   no SDL gamepad is ever connected (the DualShock 3 arrives through cellPad, milestone 3)
+//   gamepads   in compat/pad_ps3.cpp: the DualShock 3 pads through cellPad
 //   sensors    none
 //   window     the full-screen display (runtime/screen.cpp); there is no SDL_Window object
 //   surfaces   not created (only desktop UI images use them)
@@ -29,53 +29,7 @@ int display_h() { return tp3::screen::height() ? int(tp3::screen::height()) : 72
 
 extern "C" {
 
-// --- gamepads (none through SDL) ---
-int SDL_AddGamepadMappingsFromFile(const char*) { return 0; }
-void SDL_CloseGamepad(SDL_Gamepad*) {}
-bool SDL_GamepadConnected(SDL_Gamepad*) { return false; }
-bool SDL_GamepadHasSensor(SDL_Gamepad*, SDL_SensorType) { return false; }
-Sint16 SDL_GetGamepadAxis(SDL_Gamepad*, SDL_GamepadAxis) { return 0; }
-bool SDL_GetGamepadButton(SDL_Gamepad*, SDL_GamepadButton) { return false; }
-SDL_GamepadButtonLabel SDL_GetGamepadButtonLabel(SDL_Gamepad*, SDL_GamepadButton) {
-    return SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
-}
-SDL_JoystickConnectionState SDL_GetGamepadConnectionState(SDL_Gamepad*) {
-    return SDL_JOYSTICK_CONNECTION_INVALID;
-}
-SDL_Gamepad* SDL_GetGamepadFromID(SDL_JoystickID) { return nullptr; }
-SDL_GUID SDL_GetGamepadGUIDForID(SDL_JoystickID) { return SDL_GUID{}; }
-SDL_JoystickID SDL_GetGamepadID(SDL_Gamepad*) { return 0; }
-SDL_Joystick* SDL_GetGamepadJoystick(SDL_Gamepad*) { return nullptr; }
-const char* SDL_GetGamepadName(SDL_Gamepad*) { return nullptr; }
-const char* SDL_GetGamepadNameForID(SDL_JoystickID) { return nullptr; }
-int SDL_GetGamepadPlayerIndex(SDL_Gamepad*) { return -1; }
-SDL_PowerState SDL_GetGamepadPowerInfo(SDL_Gamepad*, int* percent) {
-    if (percent) *percent = -1;
-    return SDL_POWERSTATE_UNKNOWN;
-}
-Uint16 SDL_GetGamepadProduct(SDL_Gamepad*) { return 0; }
-SDL_PropertiesID SDL_GetGamepadProperties(SDL_Gamepad*) { return 0; }
-bool SDL_GetGamepadSensorData(SDL_Gamepad*, SDL_SensorType, float*, int) { return false; }
-const char* SDL_GetGamepadSerial(SDL_Gamepad*) { return nullptr; }
-const char* SDL_GetGamepadStringForAxis(SDL_GamepadAxis) { return nullptr; }
-const char* SDL_GetGamepadStringForButton(SDL_GamepadButton) { return nullptr; }
-SDL_GamepadType SDL_GetGamepadType(SDL_Gamepad*) { return SDL_GAMEPAD_TYPE_UNKNOWN; }
-Uint16 SDL_GetGamepadVendor(SDL_Gamepad*) { return 0; }
-void SDL_GetJoystickGUIDInfo(SDL_GUID, Uint16* vendor, Uint16* product, Uint16* version, Uint16* crc16) {
-    if (vendor) *vendor = 0;
-    if (product) *product = 0;
-    if (version) *version = 0;
-    if (crc16) *crc16 = 0;
-}
-SDL_JoystickID SDL_GetJoystickID(SDL_Joystick*) { return 0; }
-SDL_Gamepad* SDL_OpenGamepad(SDL_JoystickID) {
-    SDL_SetError("No SDL gamepads on the PS3");
-    return nullptr;
-}
-bool SDL_RumbleGamepad(SDL_Gamepad*, Uint16, Uint16, Uint32) { return false; }
-bool SDL_SetGamepadLED(SDL_Gamepad*, Uint8, Uint8, Uint8) { return false; }
-bool SDL_SetGamepadPlayerIndex(SDL_Gamepad*, int) { return false; }
-bool SDL_SetGamepadSensorEnabled(SDL_Gamepad*, SDL_SensorType, bool) { return false; }
+// --- gamepads: compat/pad_ps3.cpp (DualShock 3 through cellPad) ---
 
 // --- GUIDs ---
 void SDL_GUIDToString(SDL_GUID guid, char* pszGUID, int cbGUID) {

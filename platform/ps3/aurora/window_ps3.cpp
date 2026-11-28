@@ -4,8 +4,12 @@
 // has one full-screen display set up by runtime/screen.cpp, no window manager and no SDL, so this
 // keeps the contract and reports that fixed display: the GX framebuffer is the GameCube's 640x480
 // (what the null renderer keeps), the native size is the TV mode. Events: only AURORA_EXIT, when the
-// user quits from the PS button menu. Pad input does not come through SDL events here (milestone 3).
+// user quits from the PS button menu, and pads that came and went (compat/pad_ps3.cpp reads cellPad
+// and answers SDL's gamepad API for Aurora's input code).
 #include "window.hpp"
+
+#include "input.hpp"
+#include "compat/pad_ps3.hpp"
 
 #include "runtime/log.hpp"
 #include "runtime/screen.hpp"
@@ -13,7 +17,7 @@
 namespace aurora::window {
 namespace {
 bool g_presentable = true;
-AuroraEvent g_events[2];
+AuroraEvent g_events[16];
 float g_fbScale = 1.f;
 } // namespace
 
@@ -47,6 +51,22 @@ const AuroraEvent* poll_events() {
     int n = 0;
     if (tp3::screen::exit_requested()) {
         g_events[n++].type = AURORA_EXIT;
+    }
+    Tp3PadChange changes[7];
+    const int nc = tp3_pad_poll(changes, 7);
+    for (int i = 0; i < nc && n < 15; i++) {
+        if (changes[i].added) {
+            const auto instance = aurora::input::add_controller(changes[i].id);
+            if (instance < 0) continue;
+            g_events[n] = AuroraEvent{};
+            g_events[n].type = AURORA_CONTROLLER_ADDED;
+            g_events[n++].controller = instance;
+        } else {
+            aurora::input::remove_controller(changes[i].id);
+            g_events[n] = AuroraEvent{};
+            g_events[n].type = AURORA_CONTROLLER_REMOVED;
+            g_events[n++].controller = changes[i].id;
+        }
     }
     g_events[n].type = AURORA_NONE;
     return g_events;

@@ -1,0 +1,19 @@
+DuskOnPS3: GXSetDispCopySrc reports the display copy source to the PS3 GX backend (TP's EFB is 608x448).
+
+--- a/lib/dolphin/gx/GXFrameBuffer.cpp
++++ b/lib/dolphin/gx/GXFrameBuffer.cpp
+@@ -151,7 +151,14 @@
+   rmout->viYOrigin = in.viYOrigin + ver;
+ }
+ 
++#if TARGET_PS3
++// DuskOnPS3: the PS3's GX backend (melee-ps3's) makes the display copy itself at the frame's end and
++// needs its source: Twilight Princess renders a 608x448 EFB, not 640x480.
++extern "C" void tp3_gx_disp_copy_src(u32 left, u32 top, u32 wd, u32 ht);
++void GXSetDispCopySrc(u16 left, u16 top, u16 wd, u16 ht) { tp3_gx_disp_copy_src(left, top, wd, ht); }
++#else
+ void GXSetDispCopySrc(u16 left, u16 top, u16 wd, u16 ht) {}
++#endif
+ 
+ void GXSetTexCopySrc(u16 left, u16 top, u16 wd, u16 ht) {
+   GX_WRITE_AURORA(GX_AURORA_LOAD_COPY_SRC);

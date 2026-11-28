@@ -40,11 +40,12 @@ add_library(tp3_runtime STATIC
         ${TP3_PLATFORM}/runtime/watchdog.cpp
         ${TP3_PLATFORM}/compat/sdl_ps3.cpp
         ${TP3_PLATFORM}/compat/sdl_ps3_rest.cpp
+        ${TP3_PLATFORM}/compat/pad_ps3.cpp
         ${TP3_PLATFORM}/compat/newlib_gaps.c)
 target_include_directories(tp3_runtime PUBLIC "${TP3_PLATFORM}")
 target_include_directories(tp3_runtime SYSTEM PRIVATE "${TP3_DEPS_DIR}/sdl3/include")
 target_compile_options(tp3_runtime PRIVATE -Wno-deprecated-declarations)
-target_link_libraries(tp3_runtime PUBLIC rsx gcm_sys io sysutil sysmodule lv2 rt m)
+target_link_libraries(tp3_runtime PUBLIC rsx gcm_sys io audio sysutil sysmodule lv2 rt m)
 # compat/newlib_gaps.c: threads created without a stack size get 512 KiB instead of 64 KiB.
 target_link_options(tp3_runtime INTERFACE -Wl,--wrap=pthread_create)
 

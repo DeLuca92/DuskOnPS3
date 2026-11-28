@@ -28,6 +28,8 @@
 #include <SDL3/SDL_timer.h>
 
 #include <atomic>
+#include <vector>
+#include <unistd.h>
 #include <cerrno>
 #include <cstdarg>
 #include <cstdio>
@@ -242,11 +244,14 @@ bool SDL_WriteS32LE(SDL_IOStream* dst, Sint32 value) { return write_le(dst, Uint
 
 // --- audio ---
 // Dusklight's sound runs from SDL's stream callback: each time the device wants samples, the game's
-// DSP emulation renders the next frames (DuskAudioSystem.cpp GetNewAudio). With no callback the
-// game's audio thread never advances and anything that waits for sound stalls. So the stream exists
-// and a PS3 thread calls the callback at the real 48 kHz pace; the rendered samples are dropped
-// until milestone 3 sends them to cellAudio.
+// DSP emulation renders the next frames (DuskAudioSystem.cpp GetNewAudio) and hands them back through
+// SDL_PutAudioStreamData. Here a PS3 thread is the device: it keeps a cellAudio port's ring of 256-frame
+// blocks filled a few blocks ahead of the hardware's read position, calling the callback whenever it
+// needs more samples. The hardware's pace (48 kHz) drives the game's sound engine, as on the desktop.
+// Without cellAudio (port open failed) the thread paces the callback by the clock and drops the samples.
 } // extern "C"
+
+#include <audio/audio.h>
 
 struct SDL_AudioStream {
     SDL_AudioSpec spec{};
@@ -256,18 +261,21 @@ struct SDL_AudioStream {
     std::atomic<bool> quit{false};
     std::atomic<bool> playing{false};
     std::atomic<uint64_t> bytesIn{0};
+    // Rendered samples waiting for a block (interleaved floats, spec.channels per frame).
+    std::vector<float> pending;
+    size_t pendingHead = 0;
 };
 
 namespace {
-void* audio_pump(void* arg) {
-    auto* st = static_cast<SDL_AudioStream*>(arg);
+constexpr int kBlocks = AUDIO_BLOCK_16;
+constexpr int kAhead = 6; // blocks queued ahead of the hardware (6 x 5.3 ms)
+
+bool g_audioInit = false;
+
+void clock_paced(SDL_AudioStream* st) {
     const int frameBytes = int(sizeof(float)) * (st->spec.channels > 0 ? st->spec.channels : 2);
     const int rate = st->spec.freq > 0 ? st->spec.freq : 48000;
     uint64_t last = SDL_GetTicksNS();
-    uint64_t reported = 0;
-    // Frames the device would have consumed minus frames the game has rendered. The callback renders
-    // whole DSP frames, often more than asked; the surplus is carried, so the long-run rate is
-    // exactly the device rate (the first version reset it and ran the sound engine 2.4x too fast).
     int64_t credit = 0;
     while (!st->quit.load()) {
         usleep(5000);
@@ -276,17 +284,84 @@ void* audio_pump(void* arg) {
         last = now;
         if (!st->playing.load() || !st->callback) continue;
         credit += int64_t(elapsed * uint64_t(rate) / SDL_NS_PER_SECOND);
-        if (credit > rate / 10) credit = rate / 10; // no catch-up burst after a stall
+        if (credit > rate / 10) credit = rate / 10;
         if (credit <= 0) continue;
         const uint64_t before = st->bytesIn.load();
+        st->pending.clear();
+        st->pendingHead = 0;
         st->callback(st->userdata, st, int(credit) * frameBytes, int(credit) * frameBytes);
         credit -= int64_t((st->bytesIn.load() - before) / uint64_t(frameBytes));
-        if (now - reported > 10ull * SDL_NS_PER_SECOND) {
+    }
+}
+
+void* audio_pump(void* arg) {
+    auto* st = static_cast<SDL_AudioStream*>(arg);
+    const int ch = st->spec.channels > 0 ? st->spec.channels : 2;
+    const int portCh = ch <= 2 ? AUDIO_PORT_2CH : AUDIO_PORT_8CH;
+    if (!g_audioInit) g_audioInit = audioInit() == 0;
+    audioPortParam param{};
+    param.numChannels = portCh;
+    param.numBlocks = kBlocks;
+    param.attrib = AUDIO_PORT_INITLEVEL;
+    param.level = 1.0f;
+    u32 port = 0;
+    audioPortConfig config{};
+    if (!g_audioInit || audioPortOpen(&param, &port) != 0 || audioGetPortConfig(port, &config) != 0 ||
+        audioPortStart(port) != 0) {
+        tp3::log_line("audio: no cellAudio port; sound engine paced by the clock, no output");
+        clock_paced(st);
+        return nullptr;
+    }
+    tp3::log_line("audio: cellAudio port %u, %d channels from the game's %d, %d blocks", unsigned(port),
+                  portCh, ch, kBlocks);
+    auto* data = reinterpret_cast<float*>(uintptr_t(config.audioDataStart));
+    const volatile u64* readIndex = reinterpret_cast<const volatile u64*>(uintptr_t(config.readIndex));
+    const size_t blockFloats = size_t(AUDIO_BLOCK_SAMPLES) * portCh;
+    std::memset(data, 0, blockFloats * kBlocks * sizeof(float));
+    uint64_t next = (*readIndex + 1) % kBlocks;
+    uint64_t reported = 0, underruns = 0;
+    while (!st->quit.load()) {
+        const uint64_t cur = *readIndex;
+        const uint64_t ahead = (next + kBlocks - cur) % kBlocks;
+        if (ahead >= kAhead) {
+            usleep(1000);
+            continue;
+        }
+        float* block = data + next * blockFloats;
+        if (!st->playing.load() || !st->callback) {
+            std::memset(block, 0, blockFloats * sizeof(float));
+        } else {
+            const size_t want = size_t(AUDIO_BLOCK_SAMPLES) * ch;
+            // Render until a block's worth is waiting (the callback renders whole DSP subframes).
+            for (int tries = 0; st->pending.size() - st->pendingHead < want && tries < 8; tries++) {
+                const int need = int((want - (st->pending.size() - st->pendingHead)) * sizeof(float));
+                st->callback(st->userdata, st, need, need);
+            }
+            const size_t have = st->pending.size() - st->pendingHead;
+            const float* src = st->pending.data() + st->pendingHead;
+            const size_t frames = (have < want ? have : want) / ch;
+            if (frames < size_t(AUDIO_BLOCK_SAMPLES)) underruns++;
+            for (size_t f = 0; f < size_t(AUDIO_BLOCK_SAMPLES); f++) {
+                for (int c = 0; c < portCh; c++) {
+                    block[f * portCh + c] = (f < frames && c < ch) ? src[f * ch + c] : 0.0f;
+                }
+            }
+            st->pendingHead += frames * ch;
+            if (st->pendingHead > 16384) {
+                st->pending.erase(st->pending.begin(), st->pending.begin() + long(st->pendingHead));
+                st->pendingHead = 0;
+            }
+        }
+        next = (next + 1) % kBlocks;
+        const uint64_t now = SDL_GetTicksNS();
+        if (now - reported > 30ull * SDL_NS_PER_SECOND) {
             reported = now;
-            tp3::log_line("audio: game sound engine running (%llu KiB rendered, output in milestone 3)",
-                          (unsigned long long)(st->bytesIn.load() >> 10));
+            tp3::log_line("audio: %llu KiB played, %llu short blocks",
+                          (unsigned long long)(st->bytesIn.load() >> 10), (unsigned long long)underruns);
         }
     }
+    audioPortStop(port);
+    audioPortClose(port);
     return nullptr;
 }
 }  // namespace
@@ -308,7 +383,7 @@ SDL_AudioStream* SDL_OpenAudioDeviceStream(SDL_AudioDeviceID, const SDL_AudioSpe
         return nullptr;
     }
     pthread_attr_destroy(&attr);
-    tp3::log_line("audio: stream %d ch %d Hz, sound engine paced by a PS3 thread (no output yet)",
+    tp3::log_line("audio: stream %d ch %d Hz",
                   st->spec.channels, st->spec.freq);
     return st;
 }
@@ -318,9 +393,12 @@ void SDL_DestroyAudioStream(SDL_AudioStream* st) {
     pthread_join(st->thread, nullptr);
     delete st;
 }
-bool SDL_PutAudioStreamData(SDL_AudioStream* st, const void*, int len) {
+bool SDL_PutAudioStreamData(SDL_AudioStream* st, const void* buf, int len) {
     if (!st) return false;
-    st->bytesIn += uint64_t(len > 0 ? len : 0);
+    if (len <= 0) return true;
+    st->bytesIn += uint64_t(len);
+    const auto* f = static_cast<const float*>(buf);
+    st->pending.insert(st->pending.end(), f, f + size_t(len) / sizeof(float));
     return true;
 }
 bool SDL_PauseAudioStreamDevice(SDL_AudioStream* st) {

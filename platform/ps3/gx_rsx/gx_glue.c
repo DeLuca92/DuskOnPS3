@@ -30,6 +30,22 @@ void tp3_gx_trace(u32 n);
 
 static void on_pe_finish(void) { g_draw_done = 1; }
 
+/* The game's display copy source (GXSetDispCopySrc, patches/aurora/0003): Twilight Princess renders
+ * a 608x448 EFB and the copy takes that rectangle; the XFB then has that size and the present scales
+ * it to the screen. Zero until the game sets it: the size tp3_gx_present is given. */
+static u32 g_disp_l, g_disp_t, g_disp_w, g_disp_h;
+
+void tp3_gx_disp_copy_src(u32 left, u32 top, u32 wd, u32 ht)
+{
+    if (wd != g_disp_w || ht != g_disp_h || left != g_disp_l || top != g_disp_t) {
+        tp3_log_c("gx: display copy source (%u, %u) %ux%u", left, top, wd, ht);
+    }
+    g_disp_l = left;
+    g_disp_t = top;
+    g_disp_w = wd;
+    g_disp_h = ht;
+}
+
 static void put_bp(u32 v)
 {
     u8* p = __GXPipeBegin();
@@ -103,7 +119,15 @@ void tp3_gx_present(u32 efb_w, u32 efb_h)
     if (!g_ready) {
         return;
     }
-    put_bp(0x49u << 24);
+    u32 l = 0, t = 0;
+
+    if (g_disp_w != 0 && g_disp_h != 0) {
+        l = g_disp_l;
+        t = g_disp_t;
+        efb_w = g_disp_w;
+        efb_h = g_disp_h;
+    }
+    put_bp(0x49u << 24 | (t & 0x3FF) << 10 | (l & 0x3FF));
     put_bp(0x4Au << 24 | ((efb_h - 1) & 0x3FF) << 10 | ((efb_w - 1) & 0x3FF));
     put_bp(0x4Bu << 24 | (TP3_XFB_PHYS >> 5));
     put_bp(0x4Eu << 24);

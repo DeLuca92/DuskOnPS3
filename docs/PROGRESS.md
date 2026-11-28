@@ -10,7 +10,7 @@ work up again; `docs/M2_PLAN.md` has the graphics design in detail.
 | M0: game + JSystem compile for the PPU | ✅ |
 | M1: the game loop runs on a real PS3 (null graphics) | ✅ tag `v0.1.0-m1` |
 | M2: graphics on the RSX through melee-ps3's GP decoder and backend | 🚧 title scene full screen (#35) |
-| M3: DualShock 3, sound output (cellAudio) | ⏳ |
+| M3: DualShock 3, sound output (cellAudio) | 🧪 #37 first try: `compat/pad_ps3.cpp`, cellAudio pump in `compat/sdl_ps3.cpp` |
 | M4: performance (30 fps with graphics), 720p, real-hardware polish | ⏳ |
 
 **Latest (#35):** the title scene (Link on Epona, castle tower, sky) fills the screen with its
@@ -112,6 +112,14 @@ Commit before building a test PKG so the XMB title has a clean build number. A f
 - The local XMB icon comes from the user's box art: `platform/ps3/pkg/ICON0.local.png` (gitignored,
   never committed). Public PKGs will need an original logo.
 - Don't post console IDs (IDPS/PSID) anywhere.
+
+## Build #37 (untested)
+- M3: DualShock 3 as SDL gamepads of type PS3 (Aurora's PS3 default mapping: X=A, O=B, □=X, △=Y,
+  R1=Z, L2/R2 analog = L/R, Start); pads polled in `aurora/window_ps3.cpp` poll_events, which reports
+  AURORA_CONTROLLER_ADDED/REMOVED. Sound: a cellAudio port (16 blocks, 6 queued) is the clock for the
+  game's audio callback; falls back to clock pacing without output.
+- M2: `patches/aurora/0003` sends GXSetDispCopySrc to `gx_glue.c`, which uses it for the display
+  copy (expected 608x448: the 32-pixel black strip).
 
 ## Next steps
 
