@@ -264,19 +264,23 @@ void* audio_pump(void* arg) {
     const int frameBytes = int(sizeof(float)) * (st->spec.channels > 0 ? st->spec.channels : 2);
     const int rate = st->spec.freq > 0 ? st->spec.freq : 48000;
     uint64_t last = SDL_GetTicksNS();
-    uint64_t owedFrames = 0, reported = 0;
+    uint64_t reported = 0;
+    // Frames the device would have consumed minus frames the game has rendered. The callback renders
+    // whole DSP frames, often more than asked; the surplus is carried, so the long-run rate is
+    // exactly the device rate (the first version reset it and ran the sound engine 2.4x too fast).
+    int64_t credit = 0;
     while (!st->quit.load()) {
         usleep(5000);
         const uint64_t now = SDL_GetTicksNS();
         const uint64_t elapsed = now - last;
         last = now;
         if (!st->playing.load() || !st->callback) continue;
-        owedFrames += elapsed * uint64_t(rate) / SDL_NS_PER_SECOND;
-        if (owedFrames > uint64_t(rate) / 10) owedFrames = uint64_t(rate) / 10; // no catch-up after a stall
-        const int needed = int(owedFrames) * frameBytes;
-        if (needed <= 0) continue;
-        st->callback(st->userdata, st, needed, needed);
-        owedFrames = 0;
+        credit += int64_t(elapsed * uint64_t(rate) / SDL_NS_PER_SECOND);
+        if (credit > rate / 10) credit = rate / 10; // no catch-up burst after a stall
+        if (credit <= 0) continue;
+        const uint64_t before = st->bytesIn.load();
+        st->callback(st->userdata, st, int(credit) * frameBytes, int(credit) * frameBytes);
+        credit -= int64_t((st->bytesIn.load() - before) / uint64_t(frameBytes));
         if (now - reported > 10ull * SDL_NS_PER_SECOND) {
             reported = now;
             tp3::log_line("audio: game sound engine running (%llu KiB rendered, output in milestone 3)",
