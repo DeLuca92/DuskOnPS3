@@ -38,6 +38,7 @@ add_library(tp3_runtime STATIC
         ${TP3_PLATFORM}/runtime/screen.cpp
         ${TP3_PLATFORM}/runtime/stub_trap.cpp
         ${TP3_PLATFORM}/compat/sdl_ps3.cpp
+        ${TP3_PLATFORM}/compat/sdl_ps3_rest.cpp
         ${TP3_PLATFORM}/compat/newlib_gaps.c)
 target_include_directories(tp3_runtime PUBLIC "${TP3_PLATFORM}")
 target_include_directories(tp3_runtime SYSTEM PRIVATE "${TP3_DEPS_DIR}/sdl3/include")

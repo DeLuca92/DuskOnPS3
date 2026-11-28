@@ -28,7 +28,10 @@ list(REMOVE_ITEM DUSK_FILES
         "${DUSK_ROOT}/src/dusk/ui/runtime_image.cpp"
         "${DUSK_ROOT}/src/dusk/mods/manifest.cpp"
         "${DUSK_ROOT}/src/dusk/imgui/ImGuiStateShare.cpp")
-add_library(tp3_dusk STATIC ${DUSK_FILES} ${TP3_DUSK_AUDIO_FILES} ${CMAKE_SOURCE_DIR}/platform/ps3/dusk/mods_gfx_ps3.cpp)
+add_library(tp3_dusk STATIC ${DUSK_FILES} ${TP3_DUSK_AUDIO_FILES} ${CMAKE_SOURCE_DIR}/platform/ps3/dusk/mods_gfx_ps3.cpp
+        ${CMAKE_SOURCE_DIR}/platform/ps3/dusk/manifest_ps3.cpp)
+set_property(SOURCE ${CMAKE_SOURCE_DIR}/platform/ps3/dusk/manifest_ps3.cpp APPEND PROPERTY
+        INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/platform/ps3)
 target_link_libraries(tp3_dusk PUBLIC tp3_game_headers)
 target_precompile_headers(tp3_dusk PRIVATE
         "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_SOURCE_DIR}/platform/ps3/compat/tp3_prelude.h>"
