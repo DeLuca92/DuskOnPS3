@@ -1,6 +1,6 @@
 # DuskOnPS3 — progress log and handoff notes
 
-Last updated: 2026-11-28 (night). Current build: **v0.2 #41**. Read this first when picking the
+Last updated: 2026-11-28 (night). Current build: **v0.2 #42**. Read this first when picking the
 work up again; `docs/M2_PLAN.md` has the graphics design in detail.
 
 ## Where things stand
@@ -113,7 +113,7 @@ Commit before building a test PKG so the XMB title has a clean build number. A f
   never committed). Public PKGs will need an original logo.
 - Don't post console IDs (IDPS/PSID) anywhere.
 
-## Build #41 (while the console was away, untested)
+## Build #42 (while the console was away, untested; XMB shows #42)
 - Two-compare alpha test (foliage, grass, hair) in the fragment program: tevgen.c gen_alpha_test, a
   KIL (fpgen.c fp_kil_zero: MOV with condition write, then KIL EQ.x, fp_control 0x80), chosen by
   backend.c alpha_eval() == 2 and in the program key.
