@@ -3476,6 +3476,63 @@ void gx_rsx_set_screen(void (*fn)(GxRsxScreen* out))
 #if TARGET_PS3
 // DuskOnPS3: log the next n draws and copies (as the first 120 are).
 void tp3_gx_trace(u32 n) { trace_left = n; }
+
+// DuskOnPS3: Aurora's offscreen frame buffers (GXCreateFrameBuffer / GXRestoreFrameBuffer, its
+// BEGIN_OFFSCREEN / END_OFFSCREEN commands). Dusklight renders parts of each frame into one, copies it
+// out with GXCopyTex and goes back to the main frame buffer, which must still hold what was drawn
+// before. Here the draws and copies go to a second EFB-sized target while one is open; the main
+// EFB stays as it was. Like Aurora's, a new one starts cleared.
+static DevTarget efb_main;
+static DevTarget efb_off;
+static bool off_ready, off_active;
+
+void tp3_gx_offscreen_begin(u32 w, u32 h)
+{
+    (void) w;
+    (void) h;
+    if (off_active) {
+        return;
+    }
+    if (!off_ready) {
+        u32 depth_off;
+        void* c = dev_local_alloc(128, EFB_PITCH * EFB_HEIGHT, &efb_off.color_offset);
+        void* d = dev_local_alloc(128, EFB_PITCH * EFB_HEIGHT, &depth_off);
+
+        if (c == NULL || d == NULL) {
+            OSReport("GX RSX: no local memory for an offscreen frame buffer\n");
+            return;
+        }
+        efb_off.color_pitch = EFB_PITCH;
+        efb_off.depth_offset = depth_off;
+        efb_off.depth_pitch = EFB_PITCH;
+        efb_off.width = EFB_WIDTH;
+        efb_off.height = EFB_HEIGHT;
+        off_ready = true;
+    }
+    batch_flush();
+    efb_main = efb_target;
+    efb_target = efb_off;
+    off_active = true;
+    dev_target(&efb_target);
+    efb_bound = true;
+    dev_scissor(0, 0, EFB_WIDTH, EFB_HEIGHT);
+    dev_clear(true, true, true, 0x00000000, 0xFFFFFF);
+    fp_current = NULL;
+    memo.state_ok = false;
+}
+
+void tp3_gx_offscreen_end(void)
+{
+    if (!off_active) {
+        return;
+    }
+    batch_flush();
+    efb_target = efb_main;
+    off_active = false;
+    efb_bound = false;
+    fp_current = NULL;
+    memo.state_ok = false;
+}
 #endif
 
 void gx_rsx_get_stats(GxRsxStats* out)

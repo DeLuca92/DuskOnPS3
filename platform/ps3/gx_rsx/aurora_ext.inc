@@ -17,6 +17,8 @@
 
 
 void tp3_log_c(const char* fmt, ...);
+void tp3_gx_offscreen_begin(u32 w, u32 h);
+void tp3_gx_offscreen_end(void);
 
 #define AURORA_OP 0x50
 
@@ -224,10 +226,14 @@ static bool aurora_command(Src* s)
         return true;
     case 0x0038: /* REQUEST_DEPTH_SNAPSHOT: GXPeekZ reads nothing yet */
         return true;
-    case 0x0039: /* BEGIN_OFFSCREEN: width, height */
-        aurora_note(1u << 3, "offscreen frame buffer (not supported yet)", 0);
-        return take(s, 8) != NULL;
-    case 0x003A: /* END_OFFSCREEN */
+    case 0x0039: /* BEGIN_OFFSCREEN: width, height (backend.c: a second EFB target) */
+        if ((p = take(s, 8)) == NULL) {
+            return false;
+        }
+        tp3_gx_offscreen_begin(be32(p), be32(p + 4));
+        return true;
+    case 0x003A: /* END_OFFSCREEN: back to the main EFB, as it was */
+        tp3_gx_offscreen_end();
         return true;
     case 0x0040: { /* DRAW_SIZED: draw opcode, byte length, vertex data */
         u32 op, len, size, count;
