@@ -181,3 +181,32 @@ target_include_directories(tp3_aurora PRIVATE
         "${TP3_DEPS_DIR}/imgui")
 target_compile_definitions(tp3_aurora PUBLIC AURORA TARGET_PC AURORA_ENABLE_GX AURORA_ENABLE_RMLUI)
 target_link_libraries(tp3_aurora PUBLIC tp3_platform_headers tp3_nod tp3_runtime PRIVATE tp3_aurora_mtx)
+
+# --- melee-ps3's GP decoder and RSX backend (milestone 2; docs/M2_PLAN.md) ---
+# Built on its own first; not linked into the game until the FIFO adapter exists.
+set(TP3_MELEE_GX "${TP3_PLATFORM}/gx_rsx/melee/gx")
+add_library(tp3_gx_rsx STATIC
+        ${TP3_MELEE_GX}/gp.c
+        ${TP3_MELEE_GX}/fifo.c
+        ${TP3_MELEE_GX}/backend.c
+        ${TP3_MELEE_GX}/tevgen.c
+        ${TP3_MELEE_GX}/fpgen.c
+        ${TP3_MELEE_GX}/xfgen.c
+        ${TP3_MELEE_GX}/vpgen.c
+        ${TP3_MELEE_GX}/vtx.c
+        ${TP3_MELEE_GX}/texdec.c
+        ${TP3_MELEE_GX}/rsxdev_cell.c
+        ${TP3_MELEE_GX}/vxjob.c
+        ${TP3_MELEE_GX}/vxjob_cell.c
+        ${TP3_PLATFORM}/gx_rsx/melee_os_shim.c)
+target_include_directories(tp3_gx_rsx PRIVATE
+        "${TP3_PLATFORM}/gx_rsx/melee/include"
+        "${TP3_PLATFORM}/gx_rsx"
+        "${TP3_PLATFORM}/gx_rsx/melee_sdk")
+# The GP's "physical" addresses are DuskOnPS3's compact region map, not Aurora's MEM1 offsets.
+target_compile_definitions(tp3_gx_rsx PRIVATE TARGET_PS3=1
+        OSPhysicalToCached=tp3_gp_phys_to_ptr OSCachedToPhysical=tp3_gp_ptr_to_phys)
+# melee-ps3 is built with GCC 7.2; GCC 14+ made these warnings errors.
+target_compile_options(tp3_gx_rsx PRIVATE -std=gnu11 -Wno-deprecated-declarations -include stdio.h
+        -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion)
+target_link_libraries(tp3_gx_rsx PUBLIC rsx gcm_sys sysutil lv2)
