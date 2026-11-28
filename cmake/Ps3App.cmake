@@ -9,6 +9,26 @@
 # screen and in the log.
 include_guard(GLOBAL)
 include(ps3-self)
+
+# Version shown under the XMB icon and on the run log's first line: "v<milestone version> #<build>",
+# the build being the repository's commit count (+ when built with uncommitted changes).
+set(TP3_VERSION "0.2" CACHE STRING "DuskOnPS3 version (shown in the XMB title)")
+execute_process(COMMAND git rev-list --count HEAD WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                OUTPUT_VARIABLE TP3_BUILD_NUMBER OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+execute_process(COMMAND git status --porcelain --untracked-files=no WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+                OUTPUT_VARIABLE TP3_DIRTY OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if (NOT TP3_BUILD_NUMBER)
+    set(TP3_BUILD_NUMBER "0")
+endif ()
+set(TP3_VERSION_STRING "v${TP3_VERSION} #${TP3_BUILD_NUMBER}")
+if (TP3_DIRTY)
+    string(APPEND TP3_VERSION_STRING "+")
+endif ()
+file(WRITE "${CMAKE_BINARY_DIR}/generated/tp3_version.h.tmp"
+     "#pragma once\n#define TP3_VERSION_STRING \"${TP3_VERSION_STRING}\"\n")
+file(COPY_FILE "${CMAKE_BINARY_DIR}/generated/tp3_version.h.tmp" "${CMAKE_BINARY_DIR}/generated/tp3_version.h"
+     ONLY_IF_DIFFERENT)
+message(STATUS "DuskOnPS3 ${TP3_VERSION_STRING}")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 # Dusklight's own platform/UI layer (src/dusk) and its audio DSP emulation.
@@ -74,6 +94,8 @@ add_custom_command(
         VERBATIM)
 
 add_executable(duskonps3 ${TP3_MAIN_SOURCES} "${TP3_STUBS_C}")
+target_include_directories(duskonps3 PRIVATE "${CMAKE_BINARY_DIR}/generated")
+target_include_directories(tp3_link_probe PRIVATE "${CMAKE_BINARY_DIR}/generated")
 target_link_libraries(duskonps3 PRIVATE ${TP3_GAME_LINK} tp3_platform_headers)
 target_include_directories(duskonps3 PRIVATE ${CMAKE_SOURCE_DIR}/platform/ps3)
 ps3_add_self(duskonps3)
@@ -86,5 +108,5 @@ endif ()
 ps3_add_pkg(duskonps3
     APPID     "DUSK00001"
     CONTENTID "UP0001-DUSK00001_00-DUSKONPS3000000"
-    TITLE     "DuskOnPS3"
+    TITLE     "DuskOnPS3 ${TP3_VERSION_STRING}"
     ${TP3_ICON_ARGS})

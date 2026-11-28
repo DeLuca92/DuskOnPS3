@@ -9,6 +9,7 @@
 #include "runtime/log.hpp"
 #include "runtime/screen.hpp"
 #include "runtime/watchdog.hpp"
+#include "tp3_version.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -55,7 +56,7 @@ constexpr const char* AppDir = "/dev_hdd0/game/DUSK00001/USRDIR";
 int main(int, char**) {
     tp3::log_init();
     std::set_terminate(on_terminate);
-    tp3::log_line("DuskOnPS3 starting (milestone 1: game code with null graphics)");
+    tp3::log_line("DuskOnPS3 %s starting", TP3_VERSION_STRING);
     sys_memory_info_t mem{};
     if (sys_memory_get_user_memory_size(&mem) == 0) {
         tp3::log_line("user memory: %u KiB total, %u KiB available", unsigned(mem.total_user_memory >> 10),

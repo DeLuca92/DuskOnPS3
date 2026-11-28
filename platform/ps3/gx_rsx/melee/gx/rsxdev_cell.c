@@ -764,6 +764,16 @@ void dev_present(u32 src_offset, u32 src_pitch, u32 w, u32 h, bool wide, const D
             flips_done = flips_queued - 1;
             break;
         }
+        // Never wait more than 100 ms for a flip: a frame may tear, the game does not stop.
+        if (ps3_prof_now() - t0 > 100ull * 79800ull) {
+            static unsigned forced;
+            if (forced++ < 4) {
+                ps3_log("rsxdev: flip %u not reported after 100 ms (status %u); going on\n", flips_queued,
+                        (unsigned) gcmGetFlipStatus());
+            }
+            flips_done = flips_queued - 1;
+            break;
+        }
 #endif
         usleep(100);
     }

@@ -112,3 +112,23 @@ void tp3_gx_stop(void)
 }
 
 void tp3_gx_set_overlay(int on) { gx_rsx_set_overlay(on != 0); }
+
+/* For the watchdog: where the GP thread is (melee-ps3's diagnostic block) and the RSX's state. */
+#include <stdio.h>
+#include "melee/gx/rsxdev.h"
+#include "melee/os/diag.h"
+void tp3_gx_diag(char* buf, unsigned size)
+{
+    static const char* waits[] = { "running", "ring data", "a display flip", "an RSX label" };
+    char dev[192];
+    unsigned w = ps3_diag.gp_wait;
+
+    if (!g_ready) {
+        snprintf(buf, size, "gx not started");
+        return;
+    }
+    dev_debug_state(dev, sizeof dev);
+    snprintf(buf, size, "GP %s%s, at %s, op 0x%02x, draw %u; %s", w < 4 ? "waits for " : "state ",
+             w < 4 ? waits[w] : "?", ps3_diag.gp_site ? ps3_diag.gp_site : "-", ps3_diag.gp_op & 0xFF,
+             ps3_diag.gp_draw, dev);
+}
