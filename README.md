@@ -153,7 +153,7 @@ Plan for DuskOnPS3:
 - **Milestone 3 (input, audio):** DualShock 3 mapping from melee-ps3's pad code; Dusklight's DSP
   mixer moved to an SPU the way melee-ps3 runs its audio.
 
-melee-ps3 is GPL-2.0: when its code is brought in, DuskOnPS3 will be relicensed to GPL-2.0 and
+melee-ps3 is GPL-2.0, so DuskOnPS3 is GPL-2.0 too since its code came in (milestone 2); it is
 credited in NOTICE. Thanks to Mayo1970 for pointing this project at it.
 
 ## References
@@ -195,5 +195,6 @@ PS3 hardware is welcome. Open an issue or a pull request.
 
 ## License
 
-MIT for the code in this repository (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). Dusklight and the
-other projects keep their own licenses. No game assets are included.
+GPL-2.0 (see [LICENSE](LICENSE)), because DuskOnPS3 includes melee-ps3's GPL-2.0 code. Parts that
+came from MIT-licensed projects keep their notices in [NOTICE](NOTICE) and [LICENSES/](LICENSES).
+Dusklight and the other projects keep their own licenses. No game assets are included.

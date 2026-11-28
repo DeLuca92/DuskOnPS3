@@ -1,16 +1,32 @@
 DuskOnPS3
-Copyright (c) 2026 DuskOnPS3 contributors. MIT License (see LICENSE).
+Copyright (c) 2026 DuskOnPS3 contributors.
 
-This repository contains build files adapted from DuskOnVita
-(https://github.com/NathanKneT/DuskOnVita), MIT License,
+DuskOnPS3 is distributed under the GNU General Public License, version 2 (see LICENSE), because it
+includes code from melee-ps3, which is GPL-2.0. Parts that came from MIT-licensed projects keep
+their MIT notices below; MIT code may be distributed as part of a GPL-2.0 work.
+
+melee-ps3 (https://github.com/Mayo1970/melee-ps3), GPL-2.0, commit 401e6a2ac089:
+  - platform/ps3/gx_rsx/melee/: the GameCube GP decoder and RSX backend (ps3/gx), and the
+    utility headers it uses (ps3/os, ps3/include/gx_pipe.h), imported as they were and changed
+    only where DuskOnPS3 needs it (each change is marked "DuskOnPS3:").
+  Parts of melee-ps3's backend follow Dolphin (GPL-2.0-or-later) and DolphinPS3, as its own
+  comments say.
+
+DuskOnVita (https://github.com/NathanKneT/DuskOnVita), MIT License (LICENSES/MIT-DuskOnVita.txt),
 Copyright (c) 2026 Nathan Rihet and contributors:
-  - cmake/Deps.cmake, cmake/DusklightSources.cmake
-  - tools/fetch_deps.sh, tools/sync_src.sh
-  - platform/ps3/compat/tp3_prelude.h
-  - patches/dusklight/0002-mod-meta-records-pointer-width-asserts.patch
-  - patches/deps/abseil/0001-newlib-vita-no-elf-mem-image-no-tm-gmtoff.patch (extended for PS3)
+  - cmake/Deps.cmake, cmake/DusklightSources.cmake, cmake/PlatformLibs.cmake, cmake/Ps3App.cmake
+  - tools/fetch_deps.sh, tools/sync_src.sh, tools/gen_stubs.py
+  - platform/ps3/compat/tp3_prelude.h, platform/ps3/compat/newlib_gaps.c (flockfile part)
+  - platform/ps3/disc/, platform/ps3/gfx_null/, platform/ps3/aurora/ui_absent.cpp,
+    platform/ps3/borealis/crash_ps3.cpp, platform/ps3/dusk/mods_gfx_ps3.cpp
+  - patches/dusklight/0002, 0004-0009 and patches/deps/abseil/0001 (switched to the PS3)
 
-Dusklight (https://github.com/TwilitRealm/dusklight) is CC0 1.0. Patches in patches/
-modify Dusklight, Aurora and Borealis sources; those projects keep their own licenses.
+PSL1GHT (https://github.com/ps3dev/PSL1GHT), MIT License (LICENSES/MIT-PSL1GHT.txt):
+  - platform/ps3/runtime/screen.cpp follows samples/sys/msgdialog rsxutil.cpp.
+
+The code written for DuskOnPS3 before the GPL switch was MIT (LICENSES/MIT-DuskOnPS3-before-GPL.txt).
+
+Dusklight (https://github.com/TwilitRealm/dusklight) is CC0 1.0. Patches in patches/ modify
+Dusklight, Aurora (MIT) and Borealis sources; those projects keep their own licenses.
 
 No Nintendo game data is included.
