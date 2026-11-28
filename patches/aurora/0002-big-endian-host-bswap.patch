@@ -1,0 +1,66 @@
+Big-endian host (PS3): Aurora's bswap means 'GameCube big-endian <-> host' everywhere it is used
+(FIFO command writers in gx/fifo.hpp and fifo.cpp, texture decoders, memory card structures), but
+swapped unconditionally, which is right only on little-endian hosts. On the PS3 every FIFO command
+was written byte-reversed and the game crashed in its first frame's drain. bswap is now a no-op on
+a big-endian host; the unconditional swap is byteswap_always, used by read_bits, which already
+compares the data's byte order with the host's.
+
+--- a/lib/internal.hpp
++++ b/lib/internal.hpp
+@@ -39,7 +39,7 @@
+ 
+ template <typename T>
+   requires(sizeof(T) == sizeof(uint16_t) && std::is_arithmetic_v<T>)
+-ALWAYS_INLINE constexpr T bswap(T val) noexcept {
++ALWAYS_INLINE constexpr T byteswap_always(T val) noexcept {
+   auto bits = std::bit_cast<uint16_t>(val);
+ #if defined(__GNUC__) || defined(__clang__)
+   bits = __builtin_bswap16(bits);
+@@ -53,7 +53,7 @@
+ 
+ template <typename T>
+   requires(sizeof(T) == sizeof(uint32_t) && std::is_arithmetic_v<T>)
+-ALWAYS_INLINE constexpr T bswap(T val) noexcept {
++ALWAYS_INLINE constexpr T byteswap_always(T val) noexcept {
+   auto bits = std::bit_cast<uint32_t>(val);
+ #if defined(__GNUC__) || defined(__clang__)
+   bits = __builtin_bswap32(bits);
+@@ -68,7 +68,7 @@
+ 
+ template <typename T>
+   requires(sizeof(T) == sizeof(uint64_t) && std::is_arithmetic_v<T>)
+-ALWAYS_INLINE constexpr T bswap(T val) noexcept {
++ALWAYS_INLINE constexpr T byteswap_always(T val) noexcept {
+   auto bits = std::bit_cast<uint64_t>(val);
+ #if defined(__GNUC__) || defined(__clang__)
+   bits = __builtin_bswap64(bits);
+@@ -83,6 +83,20 @@
+   return std::bit_cast<T>(bits);
+ }
+ 
++// Every Aurora caller uses bswap to convert between the GameCube's big-endian layout (FIFO commands,
++// disc and memory card data) and the host's: a swap on little-endian hosts, nothing on a big-endian
++// host such as the PS3. byteswap_always is the unconditional swap, for callers that already compare
++// against std::endian::native.
++template <typename T>
++  requires(requires(T v) { byteswap_always(v); })
++ALWAYS_INLINE constexpr T bswap(T val) noexcept {
++  if constexpr (std::endian::native == std::endian::big) {
++    return val;
++  } else {
++    return byteswap_always(val);
++  }
++}
++
+ template <typename T>
+   requires(std::is_trivially_copyable_v<T>)
+ ALWAYS_INLINE T unaligned_load(const void* ptr) noexcept {
+@@ -98,7 +112,7 @@
+   U val = unaligned_load<U>(ptr);
+   if constexpr (sizeof(U) > 1) {
+     if (e != std::endian::native) {
+-      val = bswap(val);
++      val = byteswap_always(val);
+     }
+   }
+   return std::bit_cast<T>(val);

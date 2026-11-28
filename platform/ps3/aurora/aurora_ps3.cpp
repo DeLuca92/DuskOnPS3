@@ -26,6 +26,7 @@
 
 #include "runtime/log.hpp"
 #include "runtime/screen.hpp"
+#include "runtime/watchdog.hpp"
 
 #include <array>
 #include <cstring>
@@ -111,20 +112,26 @@ bool begin_frame() noexcept {
     return false;
   }
   gx::fifo::begin_frame();
+  tp3::set_phase("game frame (logic and GX)");
   return true;
 }
 
 void end_frame() noexcept {
+  tp3::set_phase("aurora end_frame: FIFO drain");
   gx::fifo::drain();
+  tp3::set_phase("aurora end_frame: present");
   gx::fifo::end_frame();
   twv::gfx_null::end_frame();
   ++g_frames;
+  tp3::frame_done();
+  if (g_frames <= 3) tp3::log_line("frame %u done", g_frames);
   // Milestone 1 heartbeat: the screen fades between two dusk colours while the game loop runs,
   // and the log notes progress every 300 frames.
   const unsigned phase = g_frames % 120;
   const unsigned t = phase < 60 ? phase : 120 - phase;
   const uint32_t r = 0x30 + t, g = 0x18 + t / 3, b = 0x40 + t / 2;
   tp3::screen::clear_and_flip((r << 16) | (g << 8) | b);
+  tp3::set_phase("between frames");
   if (g_frames % 300 == 0) {
     const AuroraStats* stats = aurora_get_stats();
     tp3::log_line("frame %u: %u draws, %u texture uploads", g_frames, stats->drawCallCount,

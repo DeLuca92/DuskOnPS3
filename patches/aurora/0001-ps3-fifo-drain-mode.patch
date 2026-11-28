@@ -1,0 +1,21 @@
+PS3: process the GX FIFO on the game thread (Drain mode) instead of a worker thread. The
+worker synchronizes with std::atomic wait/notify; on a real PS3 the first frame stopped inside its
+first drain. The Vita port runs the same inline processing (DuskOnVita patches/aurora/0001).
+
+--- a/lib/gx/fifo.cpp
++++ b/lib/gx/fifo.cpp
+@@ -24,7 +24,14 @@
+ 
+ namespace {
+ constexpr Module Log{"aurora::gx::fifo"};
++#if TARGET_PS3
++// PS3 (milestone 1, null renderer): process the FIFO on the game thread at drain(), as the Vita
++// port does. The worker path synchronizes with std::atomic wait/notify, and the game's first frame
++// stopped inside its first drain on a real console.
++constexpr auto kProcessingMode = ProcessingMode::Drain;
++#else
+ constexpr auto kProcessingMode = ProcessingMode::Thread;
++#endif
+ constexpr uint32_t kDrawBatchSize = 1;
+ 
+ bool sFrameActive = false;

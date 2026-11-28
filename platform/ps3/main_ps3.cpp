@@ -8,6 +8,7 @@
 #include "disc/disc_report.h"
 #include "runtime/log.hpp"
 #include "runtime/screen.hpp"
+#include "runtime/watchdog.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -92,6 +93,8 @@ int main(int, char**) {
     std::snprintf(arg4, sizeof arg4, "%s", disc.path);
     char* args[] = {arg0, arg1, arg2, arg3, arg4, nullptr};
 
+    tp3::watchdog_start();
+    tp3::set_phase("game_main start-up");
     tp3::log_line("entering game_main");
     const int result = game_main(5, args);
     tp3::log_line("game_main returned %d", result);

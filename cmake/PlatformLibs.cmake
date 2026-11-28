@@ -37,6 +37,7 @@ add_library(tp3_runtime STATIC
         ${TP3_PLATFORM}/runtime/log.cpp
         ${TP3_PLATFORM}/runtime/screen.cpp
         ${TP3_PLATFORM}/runtime/stub_trap.cpp
+        ${TP3_PLATFORM}/runtime/watchdog.cpp
         ${TP3_PLATFORM}/compat/sdl_ps3.cpp
         ${TP3_PLATFORM}/compat/sdl_ps3_rest.cpp
         ${TP3_PLATFORM}/compat/newlib_gaps.c)
