@@ -24,11 +24,14 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset) {
  * PS3 means a 64 KiB stack (PS3DK docs/sdk/pthreads.md); desktop threads get 8 MiB, and Dusklight's
  * loader, decompression, DVD and audio threads were written for that. pthread_create is wrapped at
  * link time (-Wl,--wrap=pthread_create): a thread created without an explicit stack size gets
- * 512 KiB. Stacks come from the process's user memory outside the malloc arena (about 33 MiB with
- * the 180 MiB arena), enough for the twenty-odd threads the game starts. */
+ * 256 KiB. Stacks come from the process's user memory outside the malloc arena (about 21 MiB with
+ * the 160 MiB arena). A failed creation is written to the run log with the memory left. */
 #include <pthread.h>
 
-#define TP3_DEFAULT_STACK (512u * 1024u)
+#define TP3_DEFAULT_STACK (256u * 1024u)
+
+#include <sys/memory.h>
+void tp3_log_c(const char *fmt, ...); /* runtime/log.cpp */
 
 int __real_pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *), void *arg);
 
@@ -47,5 +50,12 @@ int __wrap_pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(
     pthread_attr_setstacksize(&own, TP3_DEFAULT_STACK);
     const int rc = __real_pthread_create(thread, &own, start, arg);
     pthread_attr_destroy(&own);
+    if (rc != 0) {
+        sys_memory_info_t mem;
+        unsigned avail = 0;
+        if (sys_memory_get_user_memory_size(&mem) == 0) avail = (unsigned)(mem.available_user_memory >> 10);
+        tp3_log_c("pthread_create failed (%d) for a %u KiB stack; %u KiB of user memory left", rc,
+                  TP3_DEFAULT_STACK / 1024u, avail);
+    }
     return rc;
 }

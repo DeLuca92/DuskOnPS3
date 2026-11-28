@@ -17,7 +17,9 @@
 namespace tp3::screen {
 namespace {
 constexpr uint32_t CommandBufferSize = 0x100000;
-constexpr uint32_t HostSize = 32 * 1024 * 1024;
+// Main-memory area the RSX maps (command buffer and anything it reads from main memory). The null
+// renderer only clears and flips, so 8 MiB; the RSX renderer (milestone 2) sizes it again.
+constexpr uint32_t HostSize = 8 * 1024 * 1024;
 constexpr uint32_t LabelIndex = 255;
 
 gcmContextData* g_ctx = nullptr;

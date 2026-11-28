@@ -28,7 +28,7 @@ SYS_PROCESS_PARAM(1001, 0x100000);
 // The newlib malloc arena: PS3DK maps 64 MiB by default, whose largest free block (56 MiB on a
 // real console) cannot hold Aurora's 64 MiB MEM1. The process has 213 MiB of user memory; 180 MiB
 // for malloc leaves room for thread stacks, system utilities and SPU images.
-PS3TC_HEAP_SIZE(UINT64_C(180) * 1024 * 1024);
+PS3TC_HEAP_SIZE(UINT64_C(160) * 1024 * 1024);
 
 namespace {
 

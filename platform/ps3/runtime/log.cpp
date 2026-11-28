@@ -65,3 +65,13 @@ void log_copy_to_usb() noexcept {
     std::fclose(in);
 }
 } // namespace tp3
+
+// C entry point for compat/newlib_gaps.c.
+extern "C" void tp3_log_c(const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    std::vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    tp3::log_line("%s", buf);
+}

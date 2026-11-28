@@ -10,6 +10,8 @@
 #include "runtime/screen.hpp"
 
 #include <cstdio>
+#include <cstdlib>
+#include <exception>
 #include <string>
 
 #include <sys/memory.h>
@@ -20,18 +22,38 @@
 // The primary thread runs the whole game loop (as on the GameCube): give it the 1 MiB maximum.
 SYS_PROCESS_PARAM(1001, 0x100000);
 // The newlib malloc arena: PS3DK maps 64 MiB by default, whose largest free block (56 MiB on a
-// real console) cannot hold Aurora's 64 MiB MEM1. The process has 213 MiB of user memory; 180 MiB
-// for malloc leaves room for thread stacks, system utilities and SPU images.
-PS3TC_HEAP_SIZE(UINT64_C(180) * 1024 * 1024);
+// real console) cannot hold Aurora's 64 MiB MEM1. The process has 213 MiB of user memory, about
+// 27 MiB of which hold the program itself; thread stacks and system utilities come from what the
+// arena leaves. 180 MiB left 1.7 MiB and the game's first thread failed ("Not enough space");
+// 160 MiB leaves about 21 MiB.
+PS3TC_HEAP_SIZE(UINT64_C(160) * 1024 * 1024);
 
 int game_main(int argc, char* argv[]); // Dusklight
 
 namespace {
 constexpr const char* AppDir = "/dev_hdd0/game/DUSK00001/USRDIR";
+
+// An uncaught C++ exception would end the process silently (back to the XMB); say what it was.
+[[noreturn]] void on_terminate() {
+    std::string what = "unknown exception";
+    if (auto ex = std::current_exception()) {
+        try {
+            std::rethrow_exception(ex);
+        } catch (const std::exception& e) {
+            what = e.what();
+        } catch (...) {
+        }
+    }
+    tp3::log_line("FATAL: uncaught C++ exception: %s", what.c_str());
+    tp3::log_copy_to_usb();
+    tp3_fatal_screen("DuskOnPS3 stopped on an uncaught C++ exception:", what.c_str());
+    std::_Exit(2);
+}
 }
 
 int main(int, char**) {
     tp3::log_init();
+    std::set_terminate(on_terminate);
     tp3::log_line("DuskOnPS3 starting (milestone 1: game code with null graphics)");
     sys_memory_info_t mem{};
     if (sys_memory_get_user_memory_size(&mem) == 0) {
@@ -40,6 +62,10 @@ int main(int, char**) {
     }
     if (!tp3::screen::init()) {
         tp3::log_line("display init failed");
+    }
+    if (sys_memory_get_user_memory_size(&mem) == 0) {
+        tp3::log_line("after display: %u KiB available outside the malloc arena",
+                      unsigned(mem.available_user_memory >> 10));
     }
     tp3::screen::clear_and_flip(0x302040);
     mkdir(AppDir, 0777);

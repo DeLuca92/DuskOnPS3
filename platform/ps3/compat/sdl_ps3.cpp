@@ -296,7 +296,7 @@ SDL_AudioStream* SDL_OpenAudioDeviceStream(SDL_AudioDeviceID, const SDL_AudioSpe
     st->userdata = userdata;
     pthread_attr_t attr;
     pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 1024 * 1024); // renders the game's DSP mix
+    pthread_attr_setstacksize(&attr, 512 * 1024); // renders the game's DSP mix
     if (pthread_create(&st->thread, &attr, audio_pump, st) != 0) {
         pthread_attr_destroy(&attr);
         delete st;
