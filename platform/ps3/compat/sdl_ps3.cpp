@@ -74,6 +74,7 @@ struct SDL_IOStream {
 extern "C" {
 
 // --- time ---
+Uint64 SDL_GetTicks(void) { return SDL_GetTicksNS() / SDL_NS_PER_MS; }
 Uint64 SDL_GetTicksNS(void) {
     const uint64_t t = timebase() - g_tbStart, f = tb_freq();
     return (t / f) * SDL_NS_PER_SECOND + (t % f) * SDL_NS_PER_SECOND / f;

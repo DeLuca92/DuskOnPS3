@@ -3,6 +3,7 @@
 #include "backend.h"
 
 #include <malloc.h>
+#include <math.h>
 #include <string.h>
 
 #include <dolphin/os.h>
@@ -115,7 +116,7 @@ static const FpEntry* fp_current;
 
 // The fragment program of each TEV key (tev_key): the register words a TEV config is made from, less the values,
 // then the words of the values in the program's code, if any (tev_key_code).
-#define TEV_KEY_WORDS (54 + 21)
+#define TEV_KEY_WORDS (54 + 21 + 28) // DuskOnPS3: + indirect words
 #define TEV_KEY_BITS 10
 #define TEV_KEYS (1 << TEV_KEY_BITS)
 
@@ -539,9 +540,43 @@ static u16 build_tev(const GpState* s, int numtexgens, u32 tco, TevConfig* cfg, 
     for (i = 0; i < 4; i++) {
         swap_table(s, i, tables[i]);
     }
+#if TARGET_PS3
+    // DuskOnPS3: indirect texturing (tevgen.c ind_coord).
+    cfg->nind = (u8) ((s->bp[0x00] >> 16) & 7);
+    if (cfg->nind > 4) {
+        cfg->nind = 4;
+    }
+    for (i = 0; i < 4; i++) {
+        u32 ss = s->bp[0x25 + i / 2] >> ((i & 1) ? 8 : 0);
+
+        cfg->ind_map[i] = i < cfg->nind ? (s8) ((s->bp[0x27] >> (6 * i)) & 7) : -1;
+        cfg->ind_coord[i] = i < cfg->nind ? (u8) ((s->bp[0x27] >> (6 * i + 3)) & 7) : 0;
+        cfg->ind_scale[i][0] = i < cfg->nind ? 1.0f / (float) (1u << (ss & 0xF)) : 0.0f;
+        cfg->ind_scale[i][1] = i < cfg->nind ? 1.0f / (float) (1u << ((ss >> 4) & 0xF)) : 0.0f;
+    }
+    if (cfg->nind != 0) {
+        for (i = 0; i < 3; i++) {
+            u32 a = s->bp[0x06 + 3 * i], b = s->bp[0x07 + 3 * i], c = s->bp[0x08 + 3 * i];
+            int exp = (int) (((a >> 22) & 3) | ((b >> 22) & 3) << 2 | ((c >> 22) & 3) << 4);
+            float k = ldexpf(1.0f / 1024.0f, exp - 17);
+            // 11-bit signed elements: row 0 (ma, mc, me), row 1 (mb, md, mf)
+            int ma = (int) (a << 21) >> 21, mb = (int) ((a >> 11) << 21) >> 21;
+            int mc = (int) (b << 21) >> 21, md = (int) ((b >> 11) << 21) >> 21;
+            int me = (int) (c << 21) >> 21, mf = (int) ((c >> 11) << 21) >> 21;
+
+            cfg->ind_mtx[i][0][0] = (float) ma * k;
+            cfg->ind_mtx[i][0][1] = (float) mc * k;
+            cfg->ind_mtx[i][0][2] = (float) me * k;
+            cfg->ind_mtx[i][1][0] = (float) mb * k;
+            cfg->ind_mtx[i][1][1] = (float) md * k;
+            cfg->ind_mtx[i][1][2] = (float) mf * k;
+        }
+    }
+#else
     if ((s->bp[0x00] >> 16) & 7) {
         unsupported(U_INDIRECT, "indirect texturing");
     }
+#endif
     for (i = 0; i < cfg->nstages; i++) {
         TevStage* st = &cfg->st[i];
         u32 cc = s->bp[0xC0 + 2 * i], ac = s->bp[0xC1 + 2 * i];
@@ -566,7 +601,12 @@ static u16 build_tev(const GpState* s, int numtexgens, u32 tco, TevConfig* cfg, 
         st->alp.clamp = (ac >> 19) & 1;
         st->alp.scale = (ac >> 20) & 3;
         st->alp.dest = (ac >> 22) & 3;
+#if TARGET_PS3
+        // DuskOnPS3: tevgen.c draws compare stages (bias 3 kept).
+        if (false) {
+#else
         if (st->col.bias == 3 || st->alp.bias == 3) {
+#endif
             unsupported(U_TEV_COMPARE, "a TEV compare stage");
             if (st->col.bias == 3) {
                 st->col.bias = 0;
@@ -575,10 +615,25 @@ static u16 build_tev(const GpState* s, int numtexgens, u32 tco, TevConfig* cfg, 
                 st->alp.bias = 0;
             }
         }
+        st->tex = (tref >> 6) & 1 ? (s8) (tref & 7) : -1;
+#if TARGET_PS3
+        cfg->ind_cmd[i] = cfg->nind != 0 ? s->bp[0x10 + i] & 0x1FFFFF : 0;
+        if (cfg->nind != 0) {
+            static const u8 image0[8] = { 0x88, 0x89, 0x8A, 0x8B, 0xA8, 0xA9, 0xAA, 0xAB };
+            u32 img = st->tex >= 0 ? s->bp[image0[st->tex]] : 0;
+            u32 mid = (cfg->ind_cmd[i] >> 9) & 0xF;
+
+            cfg->st_dim[i][0] = (float) ((img & 0x3FF) + 1);
+            cfg->st_dim[i][1] = (float) (((img >> 10) & 0x3FF) + 1);
+            if (mid > 3 && (mid & 3) != 0) {
+                unsupported(U_INDIRECT, "an indirect dynamic matrix");
+            }
+        }
+#else
         if (s->bp[0x10 + i] != 0) {
             unsupported(U_INDIRECT, "indirect texturing");
         }
-        st->tex = (tref >> 6) & 1 ? (s8) (tref & 7) : -1;
+#endif
         st->texcoord = (u8) ((tref >> 3) & 7);
         st->proj = st->tex >= 0 && ((s->xf_regs[0x40 + st->texcoord] >> 1) & 1);
         chan = (tref >> 7) & 7;
@@ -692,6 +747,24 @@ static u32 tev_key(const GpState* s, u32 numtexgens, u32 tco, u32 key[TEV_KEY_WO
         key[n++] = s->bp[0x28 + i] & (both ? 0x3FF3FFu : 0x3FFu);
         key[n++] = s->bp[0xF6 + i] & (both ? 0xFFFFF0u : 0x3FF0u);
     }
+#if TARGET_PS3
+    // DuskOnPS3: indirect texturing puts its matrices, scales and stage texture sizes in the code.
+    if (ind != 0 && (gen >> 16) & 7) {
+        static const u8 image0[8] = { 0x88, 0x89, 0x8A, 0x8B, 0xA8, 0xA9, 0xAA, 0xAB };
+
+        for (i = 0x06; i <= 0x0E; i++) {
+            key[n++] = s->bp[i];
+        }
+        key[n++] = s->bp[0x25];
+        key[n++] = s->bp[0x26];
+        key[n++] = s->bp[0x27];
+        for (i = 0; i < nstages; i++) {
+            u32 tref = s->bp[0x28 + i / 2] >> ((i & 1) ? 12 : 0);
+
+            key[n++] = (tref >> 6) & 1 ? s->bp[image0[tref & 7]] & 0xFFFFF : 0;
+        }
+    }
+#endif
     key[0] = (gen >> 10 & 0xF) | (gen >> 16 & 7) << 4 | numtexgens << 7 | (s->bp[0xF1] >> 20 & 0xF) << 11 |
              (u32) (ind != 0) << 15 | proj << 16;
     key[1] = swaps;
@@ -1748,6 +1821,14 @@ static u32 bind_textures(const GpState* s, const TevConfig* cfg)
             mask |= 1u << cfg->st[i].tex;
         }
     }
+#if TARGET_PS3
+    for (i = 0; i < cfg->nind; i++) {
+        if (cfg->ind_map[i] >= 0) {
+            used[cfg->ind_map[i]] = true;
+            mask |= 1u << cfg->ind_map[i];
+        }
+    }
+#endif
     for (i = 0; i < 8; i++) {
         u32 regs[5];
         bool same;

@@ -130,14 +130,15 @@ int ps_thread_set_priority(int priority) {
  * allocations near 0x1000_0000 and 0x4000_0000...). Each 16 MiB host chunk gets a 16 MiB physical
  * slot the first time an address in it is translated; a chunk next to a mapped one takes the slot
  * next to that one when it is free, so data that crosses a chunk boundary stays contiguous. Slot 0
- * (physical 0 means "no address") and slot 31 (DuskOnPS3's display copy address) are never used. */
+ * (physical 0 means "no address"), slot 30 (copy textures Dusklight names by number, aurora_ext.inc)
+ * and slot 31 (DuskOnPS3's display copy address) are never used. */
 #define CHUNK_SHIFT 24
 #define SLOTS (PS3_PHYS_LIMIT >> CHUNK_SHIFT) /* 32 */
 static volatile uint8_t g_chunk_slot[256];   /* host chunk -> slot, 0 = unmapped */
 static volatile uint16_t g_slot_chunk[SLOTS]; /* slot -> host chunk + 1, 0 = free */
 static pthread_mutex_t g_map_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int slot_free(int s) { return s > 0 && s < SLOTS - 1 && g_slot_chunk[s] == 0; }
+static int slot_free(int s) { return s > 0 && s < SLOTS - 2 && g_slot_chunk[s] == 0; }
 
 static uint8_t map_chunk(uint32_t hc) {
     uint8_t slot;
@@ -152,9 +153,9 @@ static uint8_t map_chunk(uint32_t hc) {
             s = g_chunk_slot[hc + 1] - 1;
         } else {
             /* A free slot with a free one after it, so the next chunk can follow. */
-            for (int i = 1; i < SLOTS - 1 && s == 0; i++)
+            for (int i = 1; i < SLOTS - 2 && s == 0; i++)
                 if (slot_free(i) && slot_free(i + 1)) s = i;
-            for (int i = 1; i < SLOTS - 1 && s == 0; i++)
+            for (int i = 1; i < SLOTS - 2 && s == 0; i++)
                 if (slot_free(i)) s = i;
         }
         if (s != 0) {

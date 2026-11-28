@@ -64,6 +64,14 @@ typedef struct TevConfig {
     float fog_color[4];
     float ztex_bias; // 24-bit
     float tco;       // the offset, in texture widths
+    // DuskOnPS3: indirect texturing (tevgen.c ind_coord), from BP 0x00, 0x06-0x0E, 0x10-0x1F, 0x25-0x27.
+    u8 nind;                 // indirect stages
+    s8 ind_map[4];           // their texture unit
+    u8 ind_coord[4];         // their texcoord
+    float ind_scale[4][2];   // their texcoord scale (1 / 2^n)
+    u32 ind_cmd[16];         // each TEV stage's indirect command
+    float ind_mtx[3][2][4];  // the three matrices, two rows, scaled to texels
+    float st_dim[16][2];     // each TEV stage's texture size
 } TevConfig;
 
 // The TEV registers a config reads before any stage writes them: bit r for PREV, REG0, REG1, REG2.

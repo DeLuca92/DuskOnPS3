@@ -21,6 +21,18 @@ cmake --build "$repo/$build" --target "$target" -j "$jobs" -- -k 0 > "$repo/$bui
 code=$?
 set -e
 echo "$code" > "$repo/$build/logs/build.exit"
+# Every symbol the program names but nothing defines becomes a trap (tools/gen_stubs.py) that ends the
+# game when reached. tools/stubs_baseline.txt lists the known ones (desktop UI, unused paths); a new one
+# usually means a function forgotten in the platform layer (build #37: SDL_GetTicks), so it fails here.
+stubs="$repo/$build/generated/tp3_stubs.c"
+if [ "$code" = 0 ] && [ -f "$stubs" ]; then
+  new=$(grep -oP '__asm__\("\K[^"]+' "$stubs" | sort -u | comm -23 - "$repo/tools/stubs_baseline.txt")
+  if [ -n "$new" ]; then
+    echo "New unimplemented symbols (would trap on the console):"; echo "$new" | sed 's/^/  /'
+    echo "Implement them, or add them to tools/stubs_baseline.txt if they are never reached."
+    code=1
+  fi
+fi
 tail -n 5 "$repo/$build/logs/build.log"
 echo "exit $code (log: $build/logs/build.log)"
 exit "$code"

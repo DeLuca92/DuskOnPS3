@@ -113,7 +113,18 @@ Commit before building a test PKG so the XMB title has a clean build number. A f
   never committed). Public PKGs will need an original logo.
 - Don't post console IDs (IDPS/PSID) anywhere.
 
-## Build #37 (untested)
+## Build #38 (untested)
+- #37 died at once: `SDL_GetTicks` (used by the pad code) was not in the SDL shim, so it was a stub
+  trap. Added; `tools/ps3_build.sh` now fails when the link has stub symbols not listed in
+  `tools/stubs_baseline.txt`.
+- Copy textures named by number (Dusklight's blur / depth of field: GXCopyTex((void*)0..3, 100)) get
+  their own 1 MiB each in physical slot 30 (`aurora_ext.inc` aurora_tex_phys); before, they overwrote
+  each other (suspected cause of the cream haze over the title scene).
+- melee-ps3's tevgen now draws TEV compare stages and indirect texturing (static matrices, wrap,
+  add-previous; dynamic s/t matrices and bump alpha still missing), checked on the PC with a test
+  program (`fp` output, 16 registers).
+
+## Build #37 (died at start)
 - M3: DualShock 3 as SDL gamepads of type PS3 (Aurora's PS3 default mapping: X=A, O=B, □=X, △=Y,
   R1=Z, L2/R2 analog = L/R, Start); pads polled in `aurora/window_ps3.cpp` poll_events, which reports
   AURORA_CONTROLLER_ADDED/REMOVED. Sound: a cellAudio port (16 blocks, 6 queued) is the clock for the

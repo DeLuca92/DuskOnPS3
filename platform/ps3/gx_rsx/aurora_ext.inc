@@ -56,6 +56,22 @@ static u32 aurora_phys(u32 ptr, const char* what)
     return phys;
 }
 
+/* Dusklight names some EFB copy textures by small numbers instead of memory (m_Do_graphic.cpp's blur
+ * and depth-of-field passes: GXCopyTex((void*) 0..3 or 100) and GXInitTexObj with the same number);
+ * Aurora keys copies by that value. Below the program image (0x10000) nothing is memory, so those
+ * values get their own 1 MiB each in physical slot 30 (never mapped to host memory, melee_os_shim.c):
+ * before, 0 meant "no address" and 1, 2, 3 all landed on one 32-byte unit, so each pass overwrote the
+ * other's texture. */
+#define AURORA_COPY_ID_BASE 0x1E000000u
+
+static u32 aurora_tex_phys(u32 ptr, const char* what)
+{
+    if (ptr < 0x10000) {
+        return AURORA_COPY_ID_BASE + (ptr < 15 ? ptr : 15) * 0x100000u;
+    }
+    return aurora_phys(ptr, what);
+}
+
 static void aurora_bp(u32 reg, u32 value)
 {
     Gens g;
@@ -171,7 +187,7 @@ static bool aurora_command(Src* s)
         }
         id = p[0] & 7;
         ptr = be64_low(p + 1);
-        phys = aurora_phys(ptr, "texture outside the mapped regions");
+        phys = aurora_tex_phys(ptr, "texture outside the mapped regions");
         reg = id < 4 ? 0x94 + id : 0xB4 + (id - 4); /* TX_SETIMAGE3 for the map */
         aurora_bp(reg, phys >> 5);
         return true;
@@ -222,7 +238,7 @@ static bool aurora_command(Src* s)
         if ((p = take(s, 8)) == NULL) {
             return false;
         }
-        aurora_bp(0x4B, aurora_phys(be64_low(p), "copy destination outside the mapped regions") >> 5);
+        aurora_bp(0x4B, aurora_tex_phys(be64_low(p), "copy destination outside the mapped regions") >> 5);
         return true;
     case 0x0038: /* REQUEST_DEPTH_SNAPSHOT: GXPeekZ reads nothing yet */
         return true;

@@ -9,6 +9,8 @@
 // RSX temps: R1 PREV, R2-R4 REG0-REG2, R5 the stage's texel, R6-R8 inputs a b c, R9 input d, R10-R11 fog,
 // R12 the z texture's depth, R13 an offset texcoord. R0 is the output.
 enum { RT_TEX = 5, RT_A = 6, RT_B = 7, RT_C = 8, RT_D = 9, RT_F = 10, RT_G = 11, RT_Z = 12, RT_TC = 13 };
+// DuskOnPS3: R14 indirect scratch, R15 the previous stage's texcoord in texels (indirect add-previous).
+enum { RT_IT = 14, RT_IC = 15 };
 
 typedef struct Operand {
     bool is_const;
@@ -224,6 +226,51 @@ static void finish(FpProg* p, const TevComb* cb, int mask)
     }
 }
 
+#if TARGET_PS3
+// DuskOnPS3: TEV compare stages (bias 3), as Dolphin's PixelShaderGen: d + (a OP b ? c : 0), where the
+// mode (scale << 1 | op) compares a and b as R8, GR16 or BGR24 values (in alpha, of the colour inputs),
+// or each component (RGB8 / A8), with OP greater than or equal. The 8-bit values are rounded first.
+// RT_F holds round(a * 255) - round(b * 255) (tev_compare_prep); the result goes to RT_TC's lanes.
+static void tev_compare_prep(FpProg* p)
+{
+    FpSrc z = fp_t(0, NULL);
+    int k = fp_const(p, 255.0f, 0.5f, 0.0f, 0.0f);
+
+    fp_op(p, FOP_MAD, RT_F, 0xF, false, fp_t(RT_A, NULL), fp_c(k, "x"), fp_c(k, "y"));
+    fp_op(p, FOP_FLR, RT_F, 0xF, false, fp_t(RT_F, NULL), z, z);
+    fp_op(p, FOP_MAD, RT_G, 0xF, false, fp_t(RT_B, NULL), fp_c(k, "x"), fp_c(k, "y"));
+    fp_op(p, FOP_FLR, RT_G, 0xF, false, fp_t(RT_G, NULL), z, z);
+    fp_op(p, FOP_ADD, RT_F, 0xF, false, fp_t(RT_F, NULL), fp_neg(fp_t(RT_G, NULL)), z);
+}
+
+static void tev_compare(FpProg* p, const TevComb* cb, int mask, bool alpha)
+{
+    static const float weights[3][4] = { { 1, 0, 0, 0 }, { 1, 256, 0, 0 }, { 1, 256, 65536, 0 } };
+    FpSrc z = fp_t(0, NULL), d = fp_t(RT_G, NULL);
+    int mode = (cb->scale << 1) | cb->op;
+    int k = fp_const(p, 0.5f, 0.25f, 0.0f, 0.0f);
+
+    if (mode >= 6) {
+        fp_op(p, FOP_MOV, RT_G, mask, false, fp_t(RT_F, NULL), z, z);
+    } else {
+        const float* w = weights[mode >> 1];
+        int kw = fp_const(p, w[0], w[1], w[2], w[3]);
+
+        fp_op(p, FOP_DP4, RT_G, mask, false, fp_t(RT_F, NULL), fp_c(kw, NULL), z);
+    }
+    (void) alpha;
+    if (mode & 1) {
+        // equal: (a - b)^2 < 0.25
+        fp_op(p, FOP_MUL, RT_G, mask, false, d, d, z);
+        fp_op(p, FOP_SLT, RT_G, mask, false, d, fp_c(k, "y"), z);
+    } else {
+        // greater: a - b >= 0.5
+        fp_op(p, FOP_SGE, RT_G, mask, false, d, fp_c(k, "x"), z);
+    }
+    fp_op(p, FOP_MAD, RT_TC, mask, cb->clamp != 0, d, fp_t(RT_C, NULL), fp_t(RT_D, NULL));
+}
+#endif
+
 u32 tev_regs_read(const TevConfig* cfg)
 {
     u32 written_c = 0, written_a = 0, read = 0;
@@ -392,6 +439,79 @@ static void tex_offset(const TevConfig* cfg, FpProg* p, const TevStage* st)
     fp_tex_t(p, RT_TEX, RT_TC, st->tex);
 }
 
+#if TARGET_PS3
+// DuskOnPS3: indirect texturing, as Dolphin's PixelShaderGen in float. The stage's texcoord in texels
+// (wrapped as the command says) plus the indirect offset (the indirect texture's a, b, g bytes, masked to
+// the format's bits and biased, times the matrix), plus the previous stage's when it adds that; the
+// sample is at that point over the texture size. Dynamic (s / t) matrices give no offset yet.
+// Leaves the stage's texcoord, normalized, in RT_TC.xy, and its texel position in RT_IC.xy.
+static void ind_coord(const TevConfig* cfg, FpProg* p, const TevStage* st, int i)
+{
+    static const float wrap_n[8] = { 0, 256, 128, 64, 32, 16, 0, 0 };
+    FpSrc z = fp_t(0, NULL);
+    u32 cmd = cfg->ind_cmd[i];
+    u32 bt = cmd & 3, fmt = (cmd >> 2) & 3, bias = (cmd >> 4) & 7, mid = (cmd >> 9) & 0xF;
+    u32 sw = (cmd >> 13) & 7, tw = (cmd >> 16) & 7, addprev = (cmd >> 20) & 1;
+    float w = cfg->st_dim[i][0], h = cfg->st_dim[i][1];
+    int kd = fp_const(p, w, h, 1.0f / w, 1.0f / h);
+
+    // The offset, in texels, into RT_TC.xy.
+    if (mid >= 1 && mid <= 3 && bt < cfg->nind && cfg->ind_map[bt] >= 0) {
+        const float* r0 = cfg->ind_mtx[mid - 1][0];
+        const float* r1 = cfg->ind_mtx[mid - 1][1];
+        int ks = fp_const(p, cfg->ind_scale[bt][0], cfg->ind_scale[bt][1], 255.0f, 0.5f);
+        float bv = fmt == 0 ? -128.0f : 1.0f;
+        int kb = fp_const(p, (bias & 1) ? bv : 0.0f, (bias & 2) ? bv : 0.0f, (bias & 4) ? bv : 0.0f, 0.0f);
+        int k0 = fp_const(p, r0[0], r0[1], r0[2], 0.0f), k1 = fp_const(p, r1[0], r1[1], r1[2], 0.0f);
+
+        fp_op(p, FOP_MUL, RT_IT, 3, false, fp_in(FIN_TC0 + cfg->ind_coord[bt], "xyxy"), fp_c(ks, "xyxy"), z);
+        fp_tex_t(p, RT_IT, RT_IT, cfg->ind_map[bt]);
+        // s, t, u = a, b, g as bytes
+        fp_op(p, FOP_MAD, RT_IT, 7, false, fp_t(RT_IT, "wzyy"), fp_c(ks, "z"), fp_c(ks, "w"));
+        fp_op(p, FOP_FLR, RT_IT, 7, false, fp_t(RT_IT, NULL), z, z);
+        if (fmt != 0) {
+            float bits = (float) (1u << (fmt == 1 ? 5 : fmt == 2 ? 4 : 3));
+            int km = fp_const(p, 1.0f / bits, bits, 0.0f, 0.0f);
+
+            fp_op(p, FOP_MUL, RT_IT, 7, false, fp_t(RT_IT, NULL), fp_c(km, "x"), z);
+            fp_op(p, FOP_FRC, RT_IT, 7, false, fp_t(RT_IT, NULL), z, z);
+            fp_op(p, FOP_MUL, RT_IT, 7, false, fp_t(RT_IT, NULL), fp_c(km, "y"), z);
+        }
+        if (bias != 0) {
+            fp_op(p, FOP_ADD, RT_IT, 7, false, fp_t(RT_IT, NULL), fp_c(kb, NULL), z);
+        }
+        fp_op(p, FOP_DP3, RT_TC, 1, false, fp_t(RT_IT, NULL), fp_c(k0, NULL), z);
+        fp_op(p, FOP_DP3, RT_TC, 2, false, fp_t(RT_IT, NULL), fp_c(k1, NULL), z);
+    } else {
+        fp_op(p, FOP_MOV, RT_TC, 3, false, fp_c(fp_const(p, 0, 0, 0, 0), NULL), z, z);
+    }
+    // The stage's own texcoord in texels into RT_IT.xy, wrapped.
+    if (st->proj) {
+        fp_op(p, FOP_RCP, RT_IT, 8, false, fp_in(FIN_TC0 + st->texcoord, "w"), z, z);
+        fp_op(p, FOP_MUL, RT_IT, 3, false, fp_in(FIN_TC0 + st->texcoord, "xyxy"), fp_t(RT_IT, "w"), z);
+        fp_op(p, FOP_MUL, RT_IT, 3, false, fp_t(RT_IT, NULL), fp_c(kd, "xyxy"), z);
+    } else {
+        fp_op(p, FOP_MUL, RT_IT, 3, false, fp_in(FIN_TC0 + st->texcoord, "xyxy"), fp_c(kd, "xyxy"), z);
+    }
+    if (sw != 0 || tw != 0) {
+        float ns = wrap_n[sw], nt = wrap_n[tw];
+        int kw = fp_const(p, ns > 0 ? 1.0f / ns : 1.0f, nt > 0 ? 1.0f / nt : 1.0f, ns, nt);
+        int mask = (sw != 0 ? 1 : 0) | (tw != 0 ? 2 : 0);
+
+        // x mod n = frac(x / n) * n; a wrap of 0 (sw 6, 7) leaves only the offset.
+        fp_op(p, FOP_MUL, RT_IT, mask, false, fp_t(RT_IT, NULL), fp_c(kw, "xyxy"), z);
+        fp_op(p, FOP_FRC, RT_IT, mask, false, fp_t(RT_IT, NULL), z, z);
+        fp_op(p, FOP_MUL, RT_IT, mask, false, fp_t(RT_IT, NULL), fp_c(kw, "zwzw"), z);
+    }
+    fp_op(p, FOP_ADD, RT_TC, 3, false, fp_t(RT_TC, NULL), fp_t(RT_IT, NULL), z);
+    if (addprev) {
+        fp_op(p, FOP_ADD, RT_TC, 3, false, fp_t(RT_TC, NULL), fp_t(RT_IC, NULL), z);
+    }
+    fp_op(p, FOP_MOV, RT_IC, 3, false, fp_t(RT_TC, NULL), z, z);
+    fp_op(p, FOP_MUL, RT_TC, 3, false, fp_t(RT_TC, NULL), fp_c(kd, "zwzw"), z);
+}
+#endif
+
 int tev_gen(const TevConfig* cfg, FpProg* p)
 {
     FpSrc z = fp_t(0, NULL);
@@ -415,7 +535,22 @@ int tev_gen(const TevConfig* cfg, FpProg* p)
     for (i = 0; i < cfg->nstages; i++) {
         const TevStage* st = &cfg->st[i];
 
+#if TARGET_PS3
+        if (cfg->nind != 0 && cfg->ind_cmd[i] != 0) {
+            ind_coord(cfg, p, st, i);
+            if (st->tex >= 0) {
+                fp_tex_t(p, RT_TEX, RT_TC, st->tex);
+            }
+        } else if (cfg->nind != 0 && st->tex >= 0) {
+            // The texel position, for a later stage that adds the previous one.
+            int kd = fp_const(p, cfg->st_dim[i][0], cfg->st_dim[i][1], 0.0f, 0.0f);
+
+            fp_op(p, FOP_MUL, RT_IC, 3, false, fp_in(FIN_TC0 + st->texcoord, "xyxy"), fp_c(kd, "xyxy"), z);
+        }
+        if (st->tex >= 0 && !(cfg->nind != 0 && cfg->ind_cmd[i] != 0)) {
+#else
         if (st->tex >= 0) {
+#endif
             if (st->proj) {
                 fp_txp(p, RT_TEX, st->texcoord, st->tex);
             } else if (cfg->tco_kind != TCO_NONE && ((cfg->tco_mask >> st->texcoord) & 1)) {
@@ -428,14 +563,36 @@ int tev_gen(const TevConfig* cfg, FpProg* p)
         load_operand(p, RT_B, color_in(cfg, st, st->col.b), alpha_in(cfg, st, st->alp.b), true);
         load_operand(p, RT_C, color_in(cfg, st, st->col.c), alpha_in(cfg, st, st->alp.c), true);
         load_operand(p, RT_D, color_in(cfg, st, st->col.d), alpha_in(cfg, st, st->alp.d), false);
+#if TARGET_PS3
+        bool ccmp = st->col.bias == 3, acmp = st->alp.bias == 3;
+
+        if (ccmp || acmp) {
+            tev_compare_prep(p);
+            if (ccmp) {
+                tev_compare(p, &st->col, 0x7, false);
+            }
+            if (acmp) {
+                tev_compare(p, &st->alp, 0x8, true);
+            }
+        }
+#else
+        const bool ccmp = false, acmp = false;
+#endif
         // b - a, then a + (b - a) * c: the lerp of TEV's (1 - c) * a + c * b
         fp_op(p, FOP_ADD, RT_B, 0xF, false, fp_t(RT_B, NULL), fp_neg(fp_t(RT_A, NULL)), z);
         fp_op(p, FOP_MAD, RT_B, 0xF, false, fp_t(RT_B, NULL), fp_t(RT_C, NULL), fp_t(RT_A, NULL));
-        if (comb_same(&st->col, &st->alp)) {
+        if (!ccmp && !acmp && comb_same(&st->col, &st->alp)) {
             finish(p, &st->col, 0xF);
         } else {
-            finish(p, &st->col, 0x7);
-            finish(p, &st->alp, 0x8);
+            if (!ccmp) {
+                finish(p, &st->col, 0x7);
+            }
+            if (!acmp) {
+                finish(p, &st->alp, 0x8);
+            }
+            if (ccmp || acmp) {
+                fp_op(p, FOP_MOV, RT_B, (ccmp ? 0x7 : 0) | (acmp ? 0x8 : 0), false, fp_t(RT_TC, NULL), z, z);
+            }
         }
         if (st->col.dest == st->alp.dest) {
             fp_op(p, FOP_MOV, 1 + st->col.dest, 0xF, false, fp_t(RT_B, NULL), z, z);
