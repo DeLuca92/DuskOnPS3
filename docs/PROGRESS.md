@@ -1,6 +1,6 @@
 # DuskOnPS3 — progress log and handoff notes
 
-Last updated: 2026-11-28. Current build: **v0.2 #35**. Read this first when picking the
+Last updated: 2026-11-28 (night). Current build: **v0.2 #40**. Read this first when picking the
 work up again; `docs/M2_PLAN.md` has the graphics design in detail.
 
 ## Where things stand
@@ -112,6 +112,18 @@ Commit before building a test PKG so the XMB title has a clean build number. A f
 - The local XMB icon comes from the user's box art: `platform/ps3/pkg/ICON0.local.png` (gitignored,
   never committed). Public PKGs will need an original logo.
 - Don't post console IDs (IDPS/PSID) anywhere.
+
+## Where to pick up (end of 2026-11-28)
+Build #40 is on the console side, untested. #39's shots (`dumps/png/duskonps3_shot_*.png`) and switches
+showed: the HUD is right; in game the ground and characters are flat cream (the sunset light colour)
+even with fog, offscreen draws and TEV compare off, and bloom / depth of field changes did not fix it.
+So those draws' textures come out white or wrong (a missing texture samples black, so it is not a
+failed lookup). Menu text shows wrong symbols (probably the same texture problem: fonts are I4/IA4).
+#40: SELECT+START logs the next 200 draws with XF channel/texgen registers, TEV stages and each bound
+texture (address, format, size, levels, EFB copy or not, the middle texel). Next: read that trace for
+the ground draws and fix the texture path (candidates: texture formats or mip levels as Aurora packs
+them, texcoord generation / texture matrices, TLUT naming).
+Note: "GX draws" > "RSX draws" in the stats is batching, not lost draws (dropped is 0).
 
 ## Build #39: pad debug switches (runtime/debug_keys.cpp)
 #38 on the console: sound right (0 short blocks), DualShock works, game playable, the 608x448
