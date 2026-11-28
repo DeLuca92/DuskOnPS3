@@ -205,7 +205,7 @@ target_include_directories(tp3_gx_rsx PRIVATE
         "${TP3_PLATFORM}/gx_rsx/melee_sdk")
 # The GP's "physical" addresses are DuskOnPS3's compact region map, not Aurora's MEM1 offsets.
 target_compile_definitions(tp3_gx_rsx PRIVATE TARGET_PS3=1
-        PS3_DUMP_FRAMES=50 # M2 debugging: raw XFB and display dumps in /dev_hdd0/tmp (presents 50-300)
+        PS3_DUMP_FRAMES=150 # M2 debugging: raw XFB dumps /dev_hdd0/tmp/duskonps3_xfb_150|300_640x480.raw
         OSPhysicalToCached=tp3_gp_phys_to_ptr OSCachedToPhysical=tp3_gp_ptr_to_phys)
 # melee-ps3 is built with GCC 7.2; GCC 14+ made these warnings errors.
 target_compile_options(tp3_gx_rsx PRIVATE -std=gnu11 -Wno-deprecated-declarations -include stdio.h

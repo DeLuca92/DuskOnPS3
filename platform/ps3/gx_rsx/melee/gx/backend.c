@@ -3426,7 +3426,7 @@ void gx_rsx_present(u32 xfb)
         if (xfbs[i].mem != NULL && xfbs[i].addr == xfb) {
             dev_barrier();
 #ifdef PS3_DUMP_FRAMES
-            if ((stats.presents + 1) % PS3_DUMP_FRAMES == 0 && stats.presents < 6 * PS3_DUMP_FRAMES) {
+            if ((stats.presents + 1) % PS3_DUMP_FRAMES == 0 && stats.presents < (TARGET_PS3 ? 2 : 6) * PS3_DUMP_FRAMES) {
                 dev_debug_dump("xfb", stats.presents + 1, xfbs[i].mem, EFB_PITCH, xfbs[i].width, xfbs[i].height);
             }
 #endif

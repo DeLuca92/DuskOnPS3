@@ -54,6 +54,13 @@ int tp3_gx_init(void)
     gp_init(gx_rsx_backend(), GP_RING_SIZE);
     ps3_intr_set_handler(PS3_INTR_PE_FINISH, on_pe_finish);
     g_ready = 1;
+    /* The GameCube's screen coordinates carry a fixed 342-pixel offset that GXInit announces with
+     * GXSetScissorBoxOffset(0, 0) (BP 0x59 = 342 / 2 in X and Y); melee-ps3's backend subtracts it.
+     * Aurora's GXInit leaves that call out (it handles the offset itself), so without this every
+     * picture landed 342 pixels right and down: the small picture in the screen's corner. */
+    put_bp(0x59u << 24 | (342u / 2) << 10 | (342u / 2));
+    __GXPipeFlush();
+    gp_fifo_sync();
     tp3_log_c("gx: melee-ps3 GP decoder and RSX backend running");
     return 1;
 }

@@ -836,7 +836,7 @@ void dev_present(u32 src_offset, u32 src_pitch, u32 w, u32 h, bool wide, const D
         ps3_log("rsxdev: present %u queued (buffer %u, source %08x %ux%u), %u flips done\n", flips_queued, b,
                 src_offset, w, h, flips_done);
     }
-#ifdef PS3_DUMP_FRAMES
+#if defined(PS3_DUMP_FRAMES) && !TARGET_PS3 // DuskOnPS3: the 8 MiB display dumps are left out
     if (flips_queued % PS3_DUMP_FRAMES == 0 && flips_queued <= 6 * PS3_DUMP_FRAMES) {
         dev_debug_dump("display", flips_queued, disp_mem[b], disp_pitch, disp_w, disp_h);
     }
@@ -852,7 +852,11 @@ void dev_debug_dump(const char* name, u32 n, const void* mem, u32 pitch, u32 w, 
     u32 y;
 
     dev_finish();
+    #if TARGET_PS3
+    snprintf(path, sizeof(path), "/dev_hdd0/tmp/duskonps3_%s_%u_%ux%u.raw", name, n, w, h); // DuskOnPS3
+#else
     snprintf(path, sizeof(path), "/dev_hdd0/tmp/melee_%s_%u_%ux%u.raw", name, n, w, h);
+#endif
     f = fopen(path, "wb");
     if (f == NULL) {
         ps3_log("rsxdev: cannot write %s\n", path);
