@@ -755,6 +755,16 @@ void dev_present(u32 src_offset, u32 src_pitch, u32 w, u32 h, bool wide, const D
     ps3_diag.gp_wait = 2;
     t0 = ps3_prof_now();
     while ((s32) (flips_queued - flips_done) > FB_COUNT - 2) {
+#if TARGET_PS3
+        // DuskOnPS3: on a real console the flip handler stopped being called after two flips and this
+        // wait never ended. The flip status register is read instead (as DuskOnPS3's milestone 1
+        // display did for minutes): 0 once the last queued flip happened.
+        if (gcmGetFlipStatus() == 0) {
+            gcmResetFlipStatus();
+            flips_done = flips_queued - 1;
+            break;
+        }
+#endif
         usleep(100);
     }
     ps3_prof_lap(PROF_GP_FLIP, &t0);
@@ -789,6 +799,9 @@ void dev_present(u32 src_offset, u32 src_pitch, u32 w, u32 h, bool wide, const D
     }
     present_overlay(overlay);
     // No gcmSetWaitFlip: it would hold the GX draws until the vblank. A buffer with a flip pending is not drawn.
+#if TARGET_PS3
+    gcmResetFlipStatus(); // DuskOnPS3: the next status read reports this flip
+#endif
     gcmSetFlip(ctx, (u8) b);
     // The flip runs gcm's state reset.
     attr_valid = false;

@@ -70,6 +70,8 @@ bool ready() noexcept { return g_ready; }
 uint32_t width() noexcept { return g_width; }
 uint32_t height() noexcept { return g_height; }
 bool exit_requested() noexcept { return g_exit; }
+void poll_system() noexcept { sysUtilCheckCallback(); }
+void shutdown() noexcept { tp3_gx_stop(); }
 
 void present_game_frame() noexcept {
     sysUtilCheckCallback();
@@ -241,6 +243,8 @@ bool message(const char* text, int seconds) noexcept {
     return true;
 }
 void present_game_frame() noexcept { clear_and_flip(0x302040); }
+void poll_system() noexcept { sysUtilCheckCallback(); }
+void shutdown() noexcept { shutdown_rsx(); }
 } // namespace tp3::screen
 #endif
 

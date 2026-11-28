@@ -17,6 +17,10 @@ void present_game_frame() noexcept;
 // Shows a system dialog over the screen and keeps flipping until it closes (X pressed) or, when
 // seconds > 0, until that time passes. Returns false if the dialog could not be opened.
 bool message(const char* text, int seconds = 0) noexcept;
+// Runs the system callbacks (PS button menu, quit); any thread.
+void poll_system() noexcept;
+// Leaves the RSX idle (before an exit that skips atexit handlers).
+void shutdown() noexcept;
 // True once the user asked to quit from the PS button menu.
 bool exit_requested() noexcept;
 } // namespace tp3::screen

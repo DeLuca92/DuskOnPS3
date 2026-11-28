@@ -18,7 +18,6 @@
 #include "melee/os/mem.h"
 
 void tp3_log_c(const char* fmt, ...);
-uint64_t __ps3tc_heap_capacity(void) __attribute__((weak));
 
 /* Never memory: the display copies live in RSX memory, found by this address. */
 #define TP3_XFB_PHYS 0x1F000000u
@@ -43,24 +42,9 @@ int tp3_gx_init(void)
     if (g_ready) {
         return 1;
     }
-    /* The malloc arena: one mapping around the first heap block. Covering 160 MiB on each side of
-     * it costs nothing (addresses only) and holds the whole arena wherever the block falls in it. */
-    {
-        void* probe = malloc(64);
-        uintptr_t at = (uintptr_t) probe;
-        uint64_t cap = __ps3tc_heap_capacity ? __ps3tc_heap_capacity() : (160u << 20);
-        uintptr_t span = (uintptr_t) (cap + (1u << 20));
-        uintptr_t lo = at > span ? (at - span) & ~(uintptr_t) 0xFFFF : 0x10000;
-
-        free(probe);
-        if (!ps3_mem_add_region((void*) lo, (u32) (2 * span))) {
-            tp3_log_c("gx: could not map the malloc arena");
-        }
-    }
-    /* The program image (static vertex arrays and tables live in .data/.rodata). */
-    if (!ps3_mem_add_region((void*) 0x10000, 64u << 20)) {
-        tp3_log_c("gx: could not map the program image");
-    }
+    /* Host memory gets "physical" addresses on demand (melee_os_shim.c); the program image is
+     * mapped first so its static vertex arrays and tables get the low slots. */
+    ps3_mem_add_region((void*) 0x10000, 32u << 20);
     if (!gx_rsx_init()) {
         tp3_log_c("gx: melee-ps3 RSX backend failed to start");
         return 0;

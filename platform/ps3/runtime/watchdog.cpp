@@ -1,5 +1,8 @@
 #include "runtime/watchdog.hpp"
 #include "runtime/log.hpp"
+#include "runtime/screen.hpp"
+
+#include <cstdlib>
 
 #include <atomic>
 #include <pthread.h>
@@ -11,10 +14,26 @@ std::atomic<const char*> g_phase{"start"};
 std::atomic<unsigned> g_frames{0};
 
 void* watchdog_main(void*) {
-    unsigned ticks = 0, lastFrames = ~0u;
+    unsigned ticks = 0, lastFrames = ~0u, sinceLog = 0;
+    unsigned exitTicks = 0, exitFrames = 0;
     for (;;) {
-        const unsigned seconds = ticks < 30 ? 2 : 15;
-        sleep(seconds);
+        usleep(500 * 1000);
+        // The PS button's "Quit game" reaches the program through the system callbacks, which the
+        // game loop runs each frame. When the game is stuck nobody runs them: this thread does too.
+        screen::poll_system();
+        if (screen::exit_requested()) {
+            if (exitTicks == 0) exitFrames = g_frames.load();
+            // The game loop exits by itself within a frame or two; after 3 s it is stuck.
+            if (++exitTicks >= 6 && g_frames.load() == exitFrames) {
+                log_line("watchdog: quit requested and the game is stuck (phase=%s, frames=%u); "
+                         "stopping it", g_phase.load(), exitFrames);
+                log_copy_to_usb();
+                screen::shutdown();
+                std::_Exit(0);
+            }
+        }
+        if (++sinceLog < (ticks < 30 ? 4u : 30u)) continue;
+        sinceLog = 0;
         ++ticks;
         const unsigned frames = g_frames.load();
         log_line("watchdog: phase=%s frames=%u%s", g_phase.load(), frames,

@@ -116,43 +116,81 @@ int ps_thread_set_priority(int priority) {
     return 0;
 }
 
-/* --- memory: host regions mapped to a compact "physical" space --- */
-#define MAX_REGIONS 8
-struct region {
-    uintptr_t base;
-    uint32_t size, phys;
-};
-static struct region g_regions[MAX_REGIONS];
-static int g_region_count;
-static uint32_t g_phys_next = 0x1000; /* 0 stays invalid */
+/* --- memory: host addresses mapped to a compact "physical" space ---
+ * The GP packs texture/TLUT/copy addresses in 24 bits of 32-byte units (512 MiB). Host memory on
+ * the PS3 is spread over the 4 GiB address space (program image near 0, the malloc arena, system
+ * allocations near 0x1000_0000 and 0x4000_0000...). Each 16 MiB host chunk gets a 16 MiB physical
+ * slot the first time an address in it is translated; a chunk next to a mapped one takes the slot
+ * next to that one when it is free, so data that crosses a chunk boundary stays contiguous. Slot 0
+ * (physical 0 means "no address") and slot 31 (DuskOnPS3's display copy address) are never used. */
+#define CHUNK_SHIFT 24
+#define SLOTS (PS3_PHYS_LIMIT >> CHUNK_SHIFT) /* 32 */
+static volatile uint8_t g_chunk_slot[256];   /* host chunk -> slot, 0 = unmapped */
+static volatile uint16_t g_slot_chunk[SLOTS]; /* slot -> host chunk + 1, 0 = free */
+static pthread_mutex_t g_map_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int slot_free(int s) { return s > 0 && s < SLOTS - 1 && g_slot_chunk[s] == 0; }
+
+static uint8_t map_chunk(uint32_t hc) {
+    uint8_t slot;
+    int s = 0;
+
+    pthread_mutex_lock(&g_map_lock);
+    slot = g_chunk_slot[hc];
+    if (slot == 0) {
+        if (hc > 0 && g_chunk_slot[hc - 1] != 0 && slot_free(g_chunk_slot[hc - 1] + 1)) {
+            s = g_chunk_slot[hc - 1] + 1;
+        } else if (hc < 255 && g_chunk_slot[hc + 1] != 0 && slot_free(g_chunk_slot[hc + 1] - 1)) {
+            s = g_chunk_slot[hc + 1] - 1;
+        } else {
+            /* A free slot with a free one after it, so the next chunk can follow. */
+            for (int i = 1; i < SLOTS - 1 && s == 0; i++)
+                if (slot_free(i) && slot_free(i + 1)) s = i;
+            for (int i = 1; i < SLOTS - 1 && s == 0; i++)
+                if (slot_free(i)) s = i;
+        }
+        if (s != 0) {
+            g_slot_chunk[s] = (uint16_t)(hc + 1);
+            __sync_synchronize();
+            g_chunk_slot[hc] = (uint8_t)s;
+            slot = (uint8_t)s;
+            tp3_log_c("gx memory: host 0x%08x-0x%08x -> physical 0x%08x", hc << CHUNK_SHIFT,
+                      ((hc + 1) << CHUNK_SHIFT) - 1, (unsigned)s << CHUNK_SHIFT);
+        } else {
+            tp3_log_c("gx memory: no physical slot left for host chunk 0x%08x", hc << CHUNK_SHIFT);
+        }
+    }
+    pthread_mutex_unlock(&g_map_lock);
+    return slot;
+}
 
 bool ps3_mem_add_region(void* base, u32 size) {
-    if (g_region_count == MAX_REGIONS || (uint64_t)g_phys_next + size > PS3_PHYS_LIMIT) return false;
-    g_regions[g_region_count].base = (uintptr_t)base;
-    g_regions[g_region_count].size = size;
-    g_regions[g_region_count].phys = g_phys_next;
-    g_region_count++;
-    g_phys_next = (g_phys_next + size + 0xFFFFu) & ~0xFFFFu;
-    tp3_log_c("gx memory: region %p + %u KiB -> physical 0x%08x", base, size >> 10,
-              g_regions[g_region_count - 1].phys);
+    const uintptr_t a = (uintptr_t)base;
+    for (uintptr_t c = a >> CHUNK_SHIFT; c <= ((a + size - 1) >> CHUNK_SHIFT) && c < 256; c++)
+        if (map_chunk((uint32_t)c) == 0) return false;
     return true;
 }
 
-/* Host pointer -> "physical" address (0 when outside every region). */
+/* Host pointer -> "physical" address (0 for NULL or when no slot is left). */
 u32 tp3_gp_ptr_to_phys(void* p) {
     const uintptr_t a = (uintptr_t)p;
-    for (int i = 0; i < g_region_count; i++)
-        if (a >= g_regions[i].base && a - g_regions[i].base < g_regions[i].size)
-            return g_regions[i].phys + (uint32_t)(a - g_regions[i].base);
-    return 0;
+    uint8_t slot;
+
+    if (a == 0) return 0;
+    slot = g_chunk_slot[a >> CHUNK_SHIFT];
+    if (slot == 0) slot = map_chunk((uint32_t)(a >> CHUNK_SHIFT));
+    return slot ? ((u32)slot << CHUNK_SHIFT) | (u32)(a & ((1u << CHUNK_SHIFT) - 1)) : 0;
 }
 
 /* "Physical" address -> host pointer (NULL when unmapped). */
 void* tp3_gp_phys_to_ptr(u32 phys) {
-    for (int i = 0; i < g_region_count; i++)
-        if (phys >= g_regions[i].phys && phys - g_regions[i].phys < g_regions[i].size)
-            return (void*)(g_regions[i].base + (phys - g_regions[i].phys));
-    return NULL;
+    const u32 s = phys >> CHUNK_SHIFT;
+    uint16_t hc1;
+
+    if (phys == 0 || s >= SLOTS) return NULL;
+    hc1 = g_slot_chunk[s];
+    if (hc1 == 0) return NULL;
+    return (void*)((((uintptr_t)hc1 - 1) << CHUNK_SHIFT) | (phys & ((1u << CHUNK_SHIFT) - 1)));
 }
 
 static volatile u16 g_mmio[0x4000];
