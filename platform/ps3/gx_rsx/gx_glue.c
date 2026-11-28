@@ -25,6 +25,8 @@ void tp3_log_c(const char* fmt, ...);
 
 static int g_ready;
 static volatile int g_draw_done;
+static u32 g_presents;
+void tp3_gx_trace(u32 n);
 
 static void on_pe_finish(void) { g_draw_done = 1; }
 
@@ -101,6 +103,20 @@ void tp3_gx_present(u32 efb_w, u32 efb_h)
     put_bp(0x52u << 24 | 1u << 14 | 1u << 11); /* display copy, then clear the EFB */
     gp_fifo_sync();
     gp_post_present(TP3_XFB_PHYS);
+    if (++g_presents % 300 == 0) {
+        GxRsxStats st;
+
+        gx_rsx_get_stats(&st);
+        tp3_log_c("gx stats at present %u: %u GX draws (%u vertices), %u RSX draws, %u dropped; "
+                  "%u vertex / %u fragment programs; %u textures, %u uploads; %u EFB copies, %u XFB copies, "
+                  "%u presents; unsupported 0x%x",
+                  g_presents, st.draws, st.vertices, st.rsx_draws, st.dropped_draws, st.vertex_programs,
+                  st.fragment_programs, st.textures, st.texture_uploads, st.efb_copies, st.xfb_copies, st.presents,
+                  st.unsupported);
+        if (g_presents == 300) {
+            tp3_gx_trace(30);
+        }
+    }
 }
 
 void tp3_gx_stop(void)

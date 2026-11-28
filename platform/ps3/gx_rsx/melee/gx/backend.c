@@ -3473,6 +3473,11 @@ void gx_rsx_set_screen(void (*fn)(GxRsxScreen* out))
     screen_fn = fn;
 }
 
+#if TARGET_PS3
+// DuskOnPS3: log the next n draws and copies (as the first 120 are).
+void tp3_gx_trace(u32 n) { trace_left = n; }
+#endif
+
 void gx_rsx_get_stats(GxRsxStats* out)
 {
     *out = stats;

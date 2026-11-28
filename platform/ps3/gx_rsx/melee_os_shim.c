@@ -37,6 +37,14 @@ void ps3_log(const char* fmt, ...) {
     tp3_log_c("gx: %s", buf);
 }
 void ps3_log_text(const char* text, int len) { tp3_log_c("gx: %.*s", len, text); }
+void tp3_gx_report(const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    tp3_log_c("gx: %s", buf);
+}
 
 /* --- sync: the opaque storage holds a pthread object, created on first use --- */
 _Static_assert(sizeof(((PsMutex*)0)->storage) >= sizeof(pthread_mutex_t), "PsMutex storage");
