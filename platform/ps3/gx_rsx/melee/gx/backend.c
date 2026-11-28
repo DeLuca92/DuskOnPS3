@@ -2353,6 +2353,42 @@ static const VtxLayout* draw_setup(GpState* s, int prim, int vat, u32 count, uin
         trace_left--;
         ps3_log("backend: draw %u prim %d vat %d count %u attrs %#x size %u vp %u fp %u\n", stats.draws, prim,
                 vat, count, l->attrs, l->out_size, v->n, f->offset);
+#if TARGET_PS3
+        // DuskOnPS3: what the draw reads (SELECT + START traces the frame's draws).
+        {
+            const TevConfig* c = &f->cfg;
+            const u32* x = s->xf_regs;
+
+            ps3_log("  xf: chans %u ctrl %08x %08x mat %08x amb %08x texgens %u: %08x %08x %08x; ind %u\n",
+                    x[0x09], x[0x0E], x[0x10], x[0x0C], x[0x0A], x[0x3F], x[0x40], x[0x41], x[0x42], c->nind);
+            for (i = 0; i < c->nstages && i < 6; i++) {
+                const TevStage* st = &c->st[i];
+
+                ps3_log("  stage %d: c %x %x %x %x a %x %x %x %x bias %u/%u tex %d tc %u ras %u k %x/%x ind %06x\n", i,
+                        st->col.a, st->col.b, st->col.c, st->col.d, st->alp.a, st->alp.b, st->alp.c, st->alp.d,
+                        st->col.bias, st->alp.bias, st->tex, st->texcoord, st->ras, st->kcsel, st->kasel,
+                        c->ind_cmd[i]);
+            }
+            for (i = 0; i < 8; i++) {
+                const TexEntry* e = bound[i];
+
+                if (!((memo.tex_used >> i) & 1)) {
+                    continue;
+                }
+                if (e == NULL) {
+                    ps3_log("  unit %d: none (addr %08x)\n", i, (s->bp[(i < 4 ? 0x94 : 0xB0) + i] & 0xFFFFFF) << 5);
+                    continue;
+                }
+                {
+                    const u32* px = (const u32*) e->mem;
+                    u32 mid = px != NULL ? px[(e->height / 2) * (e->pitch / 4) + e->width / 2] : 0;
+
+                    ps3_log("  unit %d: %08x fmt %u %ux%u levels %u efb %d texel(mid) %08x\n", i, e->addr, e->fmt,
+                            e->width, e->height, e->levels, e->efb, mid);
+                }
+            }
+        }
+#endif
     }
     return l;
 }
@@ -3535,6 +3571,7 @@ void gx_rsx_present(u32 xfb)
             if (tp3_debug & 0x10000) {
                 tp3_debug &= ~0x10000u;
                 dev_debug_dump("shot", stats.presents + 1, xfbs[i].mem, EFB_PITCH, xfbs[i].width, xfbs[i].height);
+                trace_left = 200; // and the next frame's draws, in the log
             }
 #endif
 #endif
