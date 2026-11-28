@@ -71,7 +71,11 @@ typedef struct TevConfig {
     float ind_scale[4][2];   // their texcoord scale (1 / 2^n)
     u32 ind_cmd[16];         // each TEV stage's indirect command
     float ind_mtx[3][2][4];  // the three matrices, two rows, scaled to texels
+    float ind_dscale[3];     // the dynamic (s / t) forms' scale: 2^(exp - 17) / 256
     float st_dim[16][2];     // each TEV stage's texture size
+    // DuskOnPS3: a two-compare alpha test the RSX's single test cannot do, run in the program (KIL).
+    u8 atest;                // set: BP 0xF3 below applies
+    u8 acomp[2], aref[2], alogic;
 } TevConfig;
 
 // The TEV registers a config reads before any stage writes them: bit r for PREV, REG0, REG1, REG2.

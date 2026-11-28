@@ -341,6 +341,30 @@ void fp_tex_t(FpProg* p, int dst, int src, int unit)
     put(line);
 }
 
+void fp_kil_zero(FpProg* p, int reg)
+{
+    FpSrc z = fp_t(0, NULL), x = fp_t(reg, "xxxx");
+
+    // MOVRC: the condition register from reg.x (written to reg.x again, unchanged).
+    fp_op(p, FOP_MOV, reg, 1, false, x, z, z);
+    if (p->err || p->n == 0) {
+        return;
+    }
+    p->w[p->n - 1][0] |= 1u << 8;
+    // KIL EQ.x: no destination (register 0x3F, out none), condition EQ with swizzle xxxx.
+    emit(p, 0x12, 0, 0, false, &z, 0, 0);
+    if (p->err) {
+        return;
+    }
+    p->w[p->n - 1][0] |= 0x3Fu << 1 | 1u << 30;
+    p->w[p->n - 1][1] &= ~(0x7u << 18 | 0xFFu << 21);
+    p->w[p->n - 1][1] |= 2u << 18;
+    p->kill = true;
+    if (s_text) {
+        put("KIL EQ.x;\n");
+    }
+}
+
 int fp_end(FpProg* p)
 {
     int slots, len, i;

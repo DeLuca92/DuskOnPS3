@@ -56,6 +56,8 @@ typedef struct FpProg {
     u16 texcoords, texcoords4;
     // The program writes the depth: R1.z, which the RSX takes with depth export on.
     bool depth;
+    // DuskOnPS3: the program discards pixels (KIL): the fragment control says so.
+    bool kill;
     int err;
     char text[FP_TEXT];
     int tlen;
@@ -76,6 +78,8 @@ void fp_tex(FpProg* p, int dst, int texcoord, int unit);
 void fp_txp(FpProg* p, int dst, int texcoord, int unit);
 // The texture at temp src.xy.
 void fp_tex_t(FpProg* p, int dst, int src, int unit);
+// DuskOnPS3: discards the pixel where temp reg's x is 0 (sets the condition register, then KIL EQ.x).
+void fp_kil_zero(FpProg* p, int reg);
 // Sets the end bit; returns the number of 16-byte slots (instructions plus inline constants).
 int fp_end(FpProg* p);
 // The ucode as 32-bit words in RSX order (halfwords swapped), constants inline. Returns words written, or -1.

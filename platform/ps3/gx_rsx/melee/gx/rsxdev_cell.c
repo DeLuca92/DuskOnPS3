@@ -437,14 +437,15 @@ void dev_vp_constants(u32 first, u32 count, const float* v)
     rsxLoadVertexProgramParameterBlock(ctx, first, count, v);
 }
 
-void dev_fragment_program(u32 offset, u32 regs, u16 texcoords, u16 texcoords4, bool depth)
+void dev_fragment_program(u32 offset, u32 regs, u16 texcoords, u16 texcoords4, u32 flags)
 {
     rsxFragmentProgram fp;
 
     memset(&fp, 0, sizeof(fp));
     fp.num_regs = (u16) regs;
     // The colour comes from R0, 32-bit; 0xE is depth export from R1.z, as cgcomp sets it.
-    fp.fp_control = 0x40 | (depth ? 0xE : 0);
+    // DuskOnPS3: 0x80 when the program uses KIL (nv40 FP_CONTROL_KIL).
+    fp.fp_control = 0x40 | ((flags & 1) ? 0xE : 0) | ((flags & 2) ? 0x80 : 0);
     fp.texcoords = texcoords;
     fp.texcoord2D = (u16) (texcoords & ~texcoords4);
     fp.texcoord3D = texcoords4;

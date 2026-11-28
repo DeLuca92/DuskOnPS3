@@ -482,6 +482,33 @@ static void ind_coord(const TevConfig* cfg, FpProg* p, const TevStage* st, int i
         }
         fp_op(p, FOP_DP3, RT_TC, 1, false, fp_t(RT_IT, NULL), fp_c(k0, NULL), z);
         fp_op(p, FOP_DP3, RT_TC, 2, false, fp_t(RT_IT, NULL), fp_c(k1, NULL), z);
+    } else if ((mid == 5 || mid == 6 || mid == 7 || mid == 9 || mid == 10 || mid == 11) && bt < cfg->nind &&
+               cfg->ind_map[bt] >= 0) {
+        // Dynamic matrices, as Dolphin: the texcoord in texels times the s (5-7) or t (9-11) offset byte,
+        // with the scale of matrix (mid & 3).
+        int ks = fp_const(p, cfg->ind_scale[bt][0], cfg->ind_scale[bt][1], 255.0f, 0.5f);
+        float bv = fmt == 0 ? -128.0f : 1.0f;
+        int kb = fp_const(p, (bias & 1) ? bv : 0.0f, (bias & 2) ? bv : 0.0f, (bias & 4) ? bv : 0.0f, 0.0f);
+        float ds = cfg->ind_dscale[(mid & 3) - 1];
+        int kz = fp_const(p, w * ds, h * ds, 0.0f, 0.0f);
+
+        fp_op(p, FOP_MUL, RT_IT, 3, false, fp_in(FIN_TC0 + cfg->ind_coord[bt], "xyxy"), fp_c(ks, "xyxy"), z);
+        fp_tex_t(p, RT_IT, RT_IT, cfg->ind_map[bt]);
+        fp_op(p, FOP_MAD, RT_IT, 7, false, fp_t(RT_IT, "wzyy"), fp_c(ks, "z"), fp_c(ks, "w"));
+        fp_op(p, FOP_FLR, RT_IT, 7, false, fp_t(RT_IT, NULL), z, z);
+        if (fmt != 0) {
+            float bits = (float) (1u << (fmt == 1 ? 5 : fmt == 2 ? 4 : 3));
+            int km = fp_const(p, 1.0f / bits, bits, 0.0f, 0.0f);
+
+            fp_op(p, FOP_MUL, RT_IT, 7, false, fp_t(RT_IT, NULL), fp_c(km, "x"), z);
+            fp_op(p, FOP_FRC, RT_IT, 7, false, fp_t(RT_IT, NULL), z, z);
+            fp_op(p, FOP_MUL, RT_IT, 7, false, fp_t(RT_IT, NULL), fp_c(km, "y"), z);
+        }
+        if (bias != 0) {
+            fp_op(p, FOP_ADD, RT_IT, 7, false, fp_t(RT_IT, NULL), fp_c(kb, NULL), z);
+        }
+        fp_op(p, FOP_MUL, RT_TC, 3, false, fp_in(FIN_TC0 + st->texcoord, "xyxy"), fp_c(kz, "xyxy"), z);
+        fp_op(p, FOP_MUL, RT_TC, 3, false, fp_t(RT_TC, NULL), fp_t(RT_IT, mid < 8 ? "xxxx" : "yyyy"), z);
     } else {
         fp_op(p, FOP_MOV, RT_TC, 3, false, fp_c(fp_const(p, 0, 0, 0, 0), NULL), z, z);
     }
@@ -509,6 +536,72 @@ static void ind_coord(const TevConfig* cfg, FpProg* p, const TevStage* st, int i
     }
     fp_op(p, FOP_MOV, RT_IC, 3, false, fp_t(RT_TC, NULL), z, z);
     fp_op(p, FOP_MUL, RT_TC, 3, false, fp_t(RT_TC, NULL), fp_c(kd, "zwzw"), z);
+}
+#endif
+
+#if TARGET_PS3
+// DuskOnPS3: GX's alpha test with two compares and a logic op, on the 8-bit alpha of PREV: RT_F.x the
+// alpha, .y / .z each compare, .w the result; pixels with result 0 are discarded.
+static void alpha_cmp(FpProg* p, int lane, u32 comp, u32 ref)
+{
+    FpSrc z = fp_t(0, NULL), a = fp_t(RT_F, "xxxx");
+    int k = fp_const(p, (float) ref, (float) ref + 0.5f, 0.25f, 1.0f);
+
+    switch (comp) {
+    case 0: // never
+        fp_op(p, FOP_MOV, RT_F, lane, false, fp_c(fp_const(p, 0, 0, 0, 0), NULL), z, z);
+        break;
+    case 1: // less
+        fp_op(p, FOP_SLT, RT_F, lane, false, a, fp_c(k, "xxxx"), z);
+        break;
+    case 3: // less or equal
+        fp_op(p, FOP_SLT, RT_F, lane, false, a, fp_c(k, "yyyy"), z);
+        break;
+    case 4: // greater
+        fp_op(p, FOP_SGE, RT_F, lane, false, a, fp_c(k, "yyyy"), z);
+        break;
+    case 6: // greater or equal
+        fp_op(p, FOP_SGE, RT_F, lane, false, a, fp_c(k, "xxxx"), z);
+        break;
+    case 2: // equal
+    case 5: // not equal
+        fp_op(p, FOP_ADD, RT_G, 1, false, a, fp_neg(fp_c(k, "xxxx")), z);
+        fp_op(p, FOP_MUL, RT_G, 1, false, fp_t(RT_G, "xxxx"), fp_t(RT_G, "xxxx"), z);
+        fp_op(p, comp == 2 ? FOP_SLT : FOP_SGE, RT_F, lane, false, fp_t(RT_G, "xxxx"), fp_c(k, "zzzz"), z);
+        break;
+    default: // always
+        fp_op(p, FOP_MOV, RT_F, lane, false, fp_c(k, "wwww"), z, z);
+        break;
+    }
+}
+
+static void gen_alpha_test(const TevConfig* cfg, FpProg* p)
+{
+    FpSrc z = fp_t(0, NULL), y = fp_t(RT_F, "yyyy"), zz = fp_t(RT_F, "zzzz"), w = fp_t(RT_F, "wwww");
+    int k = fp_const(p, 255.0f, 0.5f, 1.0f, 0.0f);
+
+    fp_op(p, FOP_MOV, RT_F, 1, true, fp_t(1, "wwww"), z, z);
+    fp_op(p, FOP_MAD, RT_F, 1, false, fp_t(RT_F, "xxxx"), fp_c(k, "xxxx"), fp_c(k, "yyyy"));
+    fp_op(p, FOP_FLR, RT_F, 1, false, fp_t(RT_F, "xxxx"), z, z);
+    alpha_cmp(p, 2, cfg->acomp[0], cfg->aref[0]);
+    alpha_cmp(p, 4, cfg->acomp[1], cfg->aref[1]);
+    switch (cfg->alogic) {
+    case 0: // and
+        fp_op(p, FOP_MUL, RT_F, 8, false, y, zz, z);
+        break;
+    case 1: // or
+        fp_op(p, FOP_MAX, RT_F, 8, false, y, zz, z);
+        break;
+    default: // xor, xnor: (y - z)^2, inverted for xnor
+        fp_op(p, FOP_ADD, RT_F, 8, false, y, fp_neg(zz), z);
+        fp_op(p, FOP_MUL, RT_F, 8, false, w, w, z);
+        if (cfg->alogic == 3) {
+            fp_op(p, FOP_ADD, RT_F, 8, false, fp_neg(w), fp_c(k, "zzzz"), z);
+        }
+        break;
+    }
+    fp_op(p, FOP_MOV, RT_F, 1, false, w, z, z);
+    fp_kil_zero(p, RT_F);
 }
 #endif
 
@@ -607,6 +700,11 @@ int tev_gen(const TevConfig* cfg, FpProg* p)
     if (cfg->fog != FOG_NONE) {
         gen_fog(cfg, p, ztex ? fp_t(RT_Z, "x") : fp_in(FIN_WPOS, "z"));
     }
+#if TARGET_PS3
+    if (cfg->atest) {
+        gen_alpha_test(cfg, p);
+    }
+#endif
     fp_op(p, FOP_MOV, FP_OUT, 0xF, false, fp_t(1, NULL), z, z);
     // The depth export register.
     if (ztex && !cfg->early_depth) {

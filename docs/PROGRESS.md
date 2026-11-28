@@ -1,6 +1,6 @@
 # DuskOnPS3 — progress log and handoff notes
 
-Last updated: 2026-11-28 (night). Current build: **v0.2 #40**. Read this first when picking the
+Last updated: 2026-11-28 (night). Current build: **v0.2 #41**. Read this first when picking the
 work up again; `docs/M2_PLAN.md` has the graphics design in detail.
 
 ## Where things stand
@@ -112,6 +112,16 @@ Commit before building a test PKG so the XMB title has a clean build number. A f
 - The local XMB icon comes from the user's box art: `platform/ps3/pkg/ICON0.local.png` (gitignored,
   never committed). Public PKGs will need an original logo.
 - Don't post console IDs (IDPS/PSID) anywhere.
+
+## Build #41 (while the console was away, untested)
+- Two-compare alpha test (foliage, grass, hair) in the fragment program: tevgen.c gen_alpha_test, a
+  KIL (fpgen.c fp_kil_zero: MOV with condition write, then KIL EQ.x, fp_control 0x80), chosen by
+  backend.c alpha_eval() == 2 and in the program key.
+- Indirect dynamic matrices (5-7 s, 9-11 t), as Dolphin.
+- Fix: gp.c tev_bp() did not count the indirect registers (0x06-0x0E, 0x25-0x27), BP 0xF3 and the
+  texture size registers as TEV state, so a change to them kept the previous program (indirect in #38
+  could use stale matrices or texture sizes).
+- The #40 trace (SELECT+START) is still the next thing to read for the cream ground / characters.
 
 ## Where to pick up (end of 2026-11-28)
 Build #40 is on the console side, untested. #39's shots (`dumps/png/duskonps3_shot_*.png`) and switches

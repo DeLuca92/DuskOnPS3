@@ -377,7 +377,14 @@ static void finish_work(void)
 static bool tev_bp(u32 reg)
 {
     return reg == 0x00 || reg == 0x43 || (reg >= 0x10 && reg <= 0x1F) || (reg >= 0x28 && reg <= 0x2F) ||
-           (reg >= 0xC0 && reg <= 0xE7) || (reg >= 0xEE && reg <= 0xF2) || (reg >= 0xF4 && reg <= 0xFD);
+           (reg >= 0xC0 && reg <= 0xE7) || (reg >= 0xEE && reg <= 0xF2) || (reg >= 0xF4 && reg <= 0xFD)
+#if TARGET_PS3
+           // DuskOnPS3: the program also holds the indirect matrices, scales and order, the stage texture
+           // sizes (tevgen.c ind_coord) and a two-compare alpha test.
+           || (reg >= 0x06 && reg <= 0x0E) || (reg >= 0x25 && reg <= 0x27) || reg == 0xF3 ||
+           (reg >= 0x88 && reg <= 0x8B) || (reg >= 0xA8 && reg <= 0xAB)
+#endif
+        ;
 }
 
 // The BP registers whose write does more than store the value (bp_write).

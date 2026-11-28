@@ -55,6 +55,7 @@ typedef struct FpEntry {
     u32 offset;
     u16 regs, texcoords, texcoords4, words;
     bool depth;
+    bool kill; // DuskOnPS3: the program uses KIL
 } FpEntry;
 
 typedef struct VpEntry {
@@ -116,7 +117,7 @@ static const FpEntry* fp_current;
 
 // The fragment program of each TEV key (tev_key): the register words a TEV config is made from, less the values,
 // then the words of the values in the program's code, if any (tev_key_code).
-#define TEV_KEY_WORDS (54 + 21 + 28) // DuskOnPS3: + indirect words
+#define TEV_KEY_WORDS (54 + 21 + 29) // DuskOnPS3: + indirect words, alpha test
 #define TEV_KEY_BITS 10
 #define TEV_KEYS (1 << TEV_KEY_BITS)
 
@@ -223,6 +224,8 @@ static volatile u32 tp3_debug;
 static bool off_active;
 #endif
 
+static int alpha_eval(const GpState* s, bool apply);
+
 static void unsupported(u32 bit, const char* what)
 {
     if (!(stats.unsupported & bit)) {
@@ -306,6 +309,7 @@ static FpEntry* fp_build(FpEntry* e, int slots)
     e->texcoords = fp_scratch.texcoords;
     e->texcoords4 = fp_scratch.texcoords4;
     e->depth = fp_scratch.depth;
+    e->kill = fp_scratch.kill;
     e->used = true;
     stats.fragment_programs++;
     return e;
@@ -466,7 +470,7 @@ static void use_fp(const FpEntry* f)
         if (ps3_diag.gx_ab & 16384) {
             dev_barrier();
         }
-        dev_fragment_program(f->offset, f->regs, f->texcoords, f->texcoords4, f->depth);
+        dev_fragment_program(f->offset, f->regs, f->texcoords, f->texcoords4, f->depth | (f->kill ? 2 : 0));
         fp_current = f;
     }
 }
@@ -566,6 +570,8 @@ static u16 build_tev(const GpState* s, int numtexgens, u32 tco, TevConfig* cfg, 
             u32 a = s->bp[0x06 + 3 * i], b = s->bp[0x07 + 3 * i], c = s->bp[0x08 + 3 * i];
             int exp = (int) (((a >> 22) & 3) | ((b >> 22) & 3) << 2 | ((c >> 22) & 3) << 4);
             float k = ldexpf(1.0f / 1024.0f, exp - 17);
+
+            cfg->ind_dscale[i] = ldexpf(1.0f / 256.0f, exp - 17);
             // 11-bit signed elements: row 0 (ma, mc, me), row 1 (mb, md, mf)
             int ma = (int) (a << 21) >> 21, mb = (int) ((a >> 11) << 21) >> 21;
             int mc = (int) (b << 21) >> 21, md = (int) ((b >> 11) << 21) >> 21;
@@ -632,9 +638,6 @@ static u16 build_tev(const GpState* s, int numtexgens, u32 tco, TevConfig* cfg, 
 
             cfg->st_dim[i][0] = (float) ((img & 0x3FF) + 1);
             cfg->st_dim[i][1] = (float) (((img >> 10) & 0x3FF) + 1);
-            if (mid > 3 && (mid & 3) != 0) {
-                unsupported(U_INDIRECT, "an indirect dynamic matrix");
-            }
         }
 #else
         if (s->bp[0x10 + i] != 0) {
@@ -718,6 +721,18 @@ static u16 build_tev(const GpState* s, int numtexgens, u32 tco, TevConfig* cfg, 
             code |= 1u << 9;
         }
     }
+#if TARGET_PS3
+    if (alpha_eval(s, false) == 2) {
+        u32 at = s->bp[0xF3];
+
+        cfg->atest = 1;
+        cfg->aref[0] = (u8) (at & 0xFF);
+        cfg->aref[1] = (u8) ((at >> 8) & 0xFF);
+        cfg->acomp[0] = (u8) ((at >> 16) & 7);
+        cfg->acomp[1] = (u8) ((at >> 19) & 7);
+        cfg->alogic = (u8) ((at >> 22) & 3);
+    }
+#endif
     if (((s->bp[0xF5] >> 2) & 3) == ZT_ADD || ((s->bp[0xF5] >> 2) & 3) == ZT_REPLACE) {
         cfg->ztex_op = (u8) ((s->bp[0xF5] >> 2) & 3);
         cfg->ztex_type = (u8) (s->bp[0xF5] & 3);
@@ -787,6 +802,10 @@ static u32 tev_key(const GpState* s, u32 numtexgens, u32 tco, u32 key[TEV_KEY_WO
     key[5] = key[2] != 0 ? s->bp[0x43] & 0x40 : 0;
 #if TARGET_PS3
     key[5] |= tp3_debug << 16;
+    // DuskOnPS3: a two-compare alpha test is in the program.
+    if (alpha_eval(s, false) == 2) {
+        key[n++] = s->bp[0xF3] | 0x80000000u;
+    }
 #endif
     return n;
 }
@@ -1018,8 +1037,9 @@ static void alpha_const(u32 c, u32 ref, bool* k, bool* v)
     }
 }
 
-// The single-compare forms of the GX alpha test. False when no pixel can pass.
-static bool apply_alpha_test(const GpState* s)
+// The single-compare forms of the GX alpha test: 0 when no pixel can pass, 1 when the RSX's test (set when
+// apply) does it, 2 (DuskOnPS3) when two compares remain: the fragment program runs them (tevgen.c).
+static int alpha_eval(const GpState* s, bool apply)
 {
     u32 at = s->bp[0xF3], ref0 = at & 0xFF, ref1 = (at >> 8) & 0xFF;
     u32 c0 = (at >> 16) & 7, c1 = (at >> 19) & 7, logic = (at >> 22) & 3;
@@ -1034,8 +1054,8 @@ static bool apply_alpha_test(const GpState* s)
         alpha_const(c1, ref1, &k1, &v1);
         if (!k0 && c0 == c1 && ref0 == ref1) {
             if (logic >= 2) {
-                dev_alpha_test(false, 0, 0);
-                return logic == 3;
+                if (apply) dev_alpha_test(false, 0, 0);
+                return logic == 3 ? 1 : 0;
             }
             // x AND true, x OR false: x.
             k1 = true;
@@ -1045,35 +1065,45 @@ static bool apply_alpha_test(const GpState* s)
     if (k0 && k1) {
         bool pass = logic == 0 ? v0 && v1 : logic == 1 ? v0 || v1 : logic == 2 ? v0 != v1 : v0 == v1;
 
-        dev_alpha_test(false, 0, 0);
-        return pass;
+        if (apply) dev_alpha_test(false, 0, 0);
+        return pass ? 1 : 0;
     }
     if (logic == 0 && (k0 || k1)) {
         if ((k0 && !v0) || (k1 && !v1)) {
-            return false;
+            return 0;
         }
-        dev_alpha_test(true, DEV_FUNC_NEVER + (k0 ? c1 : c0), (u8) (k0 ? ref1 : ref0));
-        return true;
+        if (apply) dev_alpha_test(true, DEV_FUNC_NEVER + (k0 ? c1 : c0), (u8) (k0 ? ref1 : ref0));
+        return 1;
     }
     if (logic == 1 && (k0 || k1)) {
         if ((k0 && v0) || (k1 && v1)) {
-            dev_alpha_test(false, 0, 0);
-            return true;
+            if (apply) dev_alpha_test(false, 0, 0);
+            return 1;
         }
-        dev_alpha_test(true, DEV_FUNC_NEVER + (k0 ? c1 : c0), (u8) (k0 ? ref1 : ref0));
-        return true;
+        if (apply) dev_alpha_test(true, DEV_FUNC_NEVER + (k0 ? c1 : c0), (u8) (k0 ? ref1 : ref0));
+        return 1;
     }
     if (!old && (k0 || k1)) {
         // x XOR false and x XNOR true are x; the other two invert x (7 - c in GX's order).
         bool keep = (logic == 2) != (k0 ? v0 : v1);
         u32 c = k0 ? c1 : c0;
 
-        dev_alpha_test(true, DEV_FUNC_NEVER + (keep ? c : 7 - c), (u8) (k0 ? ref1 : ref0));
-        return true;
+        if (apply) dev_alpha_test(true, DEV_FUNC_NEVER + (keep ? c : 7 - c), (u8) (k0 ? ref1 : ref0));
+        return 1;
     }
+#if TARGET_PS3
+    if (apply) dev_alpha_test(false, 0, 0);
+    return 2;
+#else
     unsupported(U_ALPHA_TWO, "a two-compare alpha test");
-    dev_alpha_test(false, 0, 0);
-    return true;
+    if (apply) dev_alpha_test(false, 0, 0);
+    return 1;
+#endif
+}
+
+static bool apply_alpha_test(const GpState* s)
+{
+    return alpha_eval(s, true) != 0;
 }
 
 static bool efb_has_alpha(const GpState* s)
