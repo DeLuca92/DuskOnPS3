@@ -76,12 +76,26 @@ static s32 segment_callback(gcmContextData* context, u32 count)
     }
     context->callback = sys_callback;
     r = rsxContextCallback(context, count);
+#if TARGET_PS3
+    context->callback = segment_callback; // DuskOnPS3: see hook_segments
+#else
     context->callback = (gcmContextCallback) (uintptr_t) hook_opd;
+#endif
     return r;
 }
 
 static void hook_segments(void)
 {
+#if TARGET_PS3
+    // DuskOnPS3: PS3DK's ILP32 ABI uses compact 8-byte descriptors [entry, TOC]; a C function pointer
+    // already is the 32-bit address of one, which is what the context's callback slot takes. Reading
+    // it as melee-ps3's LP64 24-byte descriptor built a wrong one (entry == TOC in the log), and the
+    // first command buffer segment's end jumped into data: the GP thread stopped at frame 4.
+    hook_opd[0] = ((const u32*) (uintptr_t) segment_callback)[0];
+    hook_opd[1] = ((const u32*) (uintptr_t) segment_callback)[1];
+    sys_callback = ctx->callback;
+    ctx->callback = segment_callback;
+#else
     // An ELFv1 function pointer is its descriptor: entry, then TOC, both below 4 GB.
     const u64* opd = (const u64*) (uintptr_t) segment_callback;
 
@@ -89,6 +103,7 @@ static void hook_segments(void)
     hook_opd[1] = (u32) opd[1];
     sys_callback = ctx->callback;
     ctx->callback = (gcmContextCallback) (uintptr_t) hook_opd;
+#endif
     ps3_log("rsxdev: segment callback %08x wrapped (entry %08x, TOC %08x); segment %u bytes\n",
             (u32) (uintptr_t) sys_callback, hook_opd[0], hook_opd[1], (u32) (ctx->end - ctx->begin) * 4);
 }
